@@ -66,6 +66,8 @@ type ProfilesServiceInterface interface {
 		profile profileModel.ProfileRequest, orgID string) (*profileModel.ProfileResponse, error)
 	UpdateProfile(ctx context.Context,
 		profileID string, orgID string, update profileModel.ProfileRequest) (*profileModel.ProfileResponse, error)
+	LinkProfile(ctx context.Context,
+		profileID string, orgID string, update profileModel.ProfileRequest) (*profileModel.ProfileResponse, error)
 	GetProfile(ctx context.Context, profileID string, orgID string) (*profileModel.ProfileResponse, error)
 	FindProfileByUserID(ctx context.Context, userID string, orgID string) (*profileModel.ProfileResponse, error)
 	GetAllProfilesWithFilterCursor(
@@ -820,6 +822,22 @@ func (ps *ProfilesService) UpdateProfile(ctx context.Context,
 	profileID string, orgID string, updatedProfile profileModel.ProfileRequest) (*profileModel.ProfileResponse, error) {
 	return ps.writeProfile(ctx, profileID, orgID,
 		func(*profileModel.Profile) (profileModel.ProfileRequest, error) {
+			return updatedProfile, nil
+		})
+}
+
+// LinkProfile updates a profile as UpdateProfile does, and fails if a different user has the profile.
+func (ps *ProfilesService) LinkProfile(ctx context.Context,
+	profileID string, orgID string, updatedProfile profileModel.ProfileRequest) (*profileModel.ProfileResponse, error) {
+	return ps.writeProfile(ctx, profileID, orgID,
+		func(target *profileModel.Profile) (profileModel.ProfileRequest, error) {
+			if target.UserID != "" && target.UserID != updatedProfile.UserID {
+				return updatedProfile, errors2.NewClientError(errors2.ErrorMessage{
+					Code:        errors2.ProfileAlreadyLinked.Code,
+					Message:     errors2.ProfileAlreadyLinked.Message,
+					Description: errors2.ProfileAlreadyLinked.Description,
+				}, http.StatusConflict)
+			}
 			return updatedProfile, nil
 		})
 }
