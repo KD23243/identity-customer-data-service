@@ -71,10 +71,6 @@ func startPausingBroker(t *testing.T, pause time.Duration) *pausingBroker {
 			if err != nil {
 				return
 			}
-			if tcp, ok := conn.(*net.TCPConn); ok {
-				// A small buffer fills fast, so the client's writes block during the pause.
-				_ = tcp.SetReadBuffer(8 << 10)
-			}
 			b.mu.Lock()
 			b.conns = append(b.conns, conn)
 			b.mu.Unlock()
@@ -147,7 +143,9 @@ func Test_ProfileQueue_keepsAcceptedSendsWhenTheBrokerPushesBack(t *testing.T) {
 		_ = q.Close(ctx)
 	})
 
-	padding := strings.Repeat("x", 32<<10)
+	// 16 MB in all is more than the socket buffers of both sides hold, also where they grow to
+	// several MB, so the broker pushes back during the pause.
+	padding := strings.Repeat("x", 256<<10)
 	var mu sync.Mutex
 	accepted, failed := map[string]bool{}, 0
 	var wg sync.WaitGroup
@@ -155,7 +153,7 @@ func Test_ProfileQueue_keepsAcceptedSendsWhenTheBrokerPushesBack(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := range 25 {
+			for i := range 16 {
 				id := fmt.Sprintf("p%d-%d", p, i)
 				err := q.Enqueue(profileModel.Profile{ProfileID: id, Traits: map[string]any{"padding": padding}})
 				mu.Lock()
@@ -170,9 +168,12 @@ func Test_ProfileQueue_keepsAcceptedSendsWhenTheBrokerPushesBack(t *testing.T) {
 	}
 	wg.Wait()
 
+	// Wait while the broker still reads the queued sends. A lost send never arrives, so the wait
+	// ends when no send arrived for a while.
 	var lost []string
 	connections := 0
-	deadline := time.Now().Add(15 * time.Second)
+	limit := time.Now().Add(60 * time.Second)
+	lastCount, lastProgress := -1, time.Now()
 	for {
 		var received map[string]bool
 		received, connections = broker.state()
@@ -182,7 +183,10 @@ func Test_ProfileQueue_keepsAcceptedSendsWhenTheBrokerPushesBack(t *testing.T) {
 				lost = append(lost, id)
 			}
 		}
-		if len(lost) == 0 || time.Now().After(deadline) {
+		if len(received) != lastCount {
+			lastCount, lastProgress = len(received), time.Now()
+		}
+		if len(lost) == 0 || time.Since(lastProgress) > 5*time.Second || time.Now().After(limit) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)

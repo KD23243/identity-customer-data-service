@@ -113,6 +113,11 @@ type managedConn struct {
 	// returns the same answer.
 	closeOnce sync.Once
 	closeErr  error
+
+	// retiring holds the connections that a reconnect replaced and that are
+	// still being closed, keyed by a channel that is closed when they are. It is
+	// read and written under mu, so that a close also ends them in its deadline.
+	retiring map[chan struct{}]net.Conn
 }
 
 func newManagedConn(addr, username, password string, tlsCfg config.TLSConfig) (*managedConn, error) {
@@ -226,10 +231,24 @@ func (mc *managedConn) dial() error {
 	mc.conn = stompConn
 	mc.netConn = netConn
 	mc.generation++
+	var retired chan struct{}
+	if oldConn != nil {
+		retired = make(chan struct{})
+		if mc.retiring == nil {
+			mc.retiring = map[chan struct{}]net.Conn{}
+		}
+		mc.retiring[retired] = oldNetConn
+	}
 	mc.mu.Unlock()
 
 	if oldConn != nil {
-		go retire(oldConn, oldNetConn, retireTimeout)
+		go func() {
+			retire(oldConn, oldNetConn, retireTimeout)
+			mc.mu.Lock()
+			delete(mc.retiring, retired)
+			mc.mu.Unlock()
+			close(retired)
+		}()
 	}
 	return nil
 }
@@ -320,8 +339,37 @@ func (mc *managedConn) disconnectWithin(ctx context.Context) error {
 
 	mc.mu.RLock()
 	conn, netConn := mc.conn, mc.netConn
+	retiring := make(map[chan struct{}]net.Conn, len(mc.retiring))
+	for retired, oldNetConn := range mc.retiring {
+		retiring[retired] = oldNetConn
+	}
 	mc.mu.RUnlock()
 
+	err := disconnectCurrent(ctx, conn, netConn)
+
+	// The connections that a reconnect replaced end in the same deadline, so
+	// that no socket stays open after the close returns.
+	for retired, oldNetConn := range retiring {
+		select {
+		case <-retired:
+		case <-ctx.Done():
+			if oldNetConn != nil {
+				_ = oldNetConn.Close()
+			}
+			<-retired
+		}
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("activemq: the shutdown deadline passed, so the connection to %s was closed by force: %w",
+			mc.addr, err)
+	}
+	return err
+}
+
+// disconnectCurrent disconnects the installed connection inside ctx, and closes
+// its socket by force when ctx expires first. It then returns the error of ctx.
+func disconnectCurrent(ctx context.Context, conn *stomp.Conn, netConn net.Conn) error {
 	if conn == nil {
 		return nil
 	}
@@ -339,9 +387,7 @@ func (mc *managedConn) disconnectWithin(ctx context.Context) error {
 		_ = netConn.Close()
 	}
 	<-result
-
-	return fmt.Errorf("activemq: the shutdown deadline passed, so the connection to %s was closed by force: %w",
-		mc.addr, ctx.Err())
+	return ctx.Err()
 }
 
 // reconnectWithBackoff attempts to re-establish the connection, retrying up

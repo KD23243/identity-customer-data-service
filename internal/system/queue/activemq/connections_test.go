@@ -253,3 +253,33 @@ func Test_Close_doesNotWaitForAConsumerThatConnects(t *testing.T) {
 		t.Error("the queue kept a consumer connection after Close")
 	}
 }
+
+// Test_Close_endsAConnectionThatIsStillRetiring checks that Close also ends a connection that a
+// reconnect replaced and that is still being closed. The broker does not answer a disconnect, so
+// without Close the replaced socket stays open for retireTimeout.
+func Test_Close_endsAConnectionThatIsStillRetiring(t *testing.T) {
+	broker := startFakeBroker(t, false)
+	q, err := NewProfileQueue(broker.addr(), "", "", "/queue/profiles", config.TLSConfig{})
+	if err != nil {
+		t.Fatalf("failed to connect to the fake broker: %v", err)
+	}
+	if err := q.producer.dial(); err != nil {
+		t.Fatalf("the producer did not reconnect: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_ = q.Close(ctx)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Close took %s, want about its deadline", elapsed)
+	}
+
+	for i := range 2 {
+		select {
+		case <-broker.readEnded:
+		case <-time.After(time.Second):
+			t.Fatalf("%d of the 2 connections were open after Close returned", 2-i)
+		}
+	}
+}
