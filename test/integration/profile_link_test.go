@@ -86,14 +86,26 @@ func Test_ProfileLink(t *testing.T) {
 		require.NoError(t, err, "Failed to add identity schema attributes")
 	})
 
+	// createPermanentProfile creates a permanent profile for a new user.
+	createPermanentProfile := func(t *testing.T) string {
+		t.Helper()
+		userID := "user-" + uuid.New().String()
+		_, err := profileSvc.CreateProfile(context.Background(), profileModel.ProfileRequest{
+			UserID:             userID,
+			IdentityAttributes: map[string]interface{}{"email": []interface{}{userID + "@wso2.com"}},
+		}, org.ID)
+		require.NoError(t, err)
+		return userID
+	}
+
 	t.Run("Link_Anonymous_Profile_Sets_UserId", func(t *testing.T) {
+		userID := createPermanentProfile(t)
 		anonymous, err := profileSvc.CreateProfile(context.Background(), profileModel.ProfileRequest{
 			IdentityAttributes: map[string]interface{}{"email": []interface{}{"anon-1@wso2.com"}},
 		}, org.ID)
 		require.NoError(t, err)
 		require.Empty(t, anonymous.UserID)
 
-		userID := "user-" + uuid.New().String()
 		status, body := doLink(t, router, org.Handle, linkBody(anonymous.ProfileID, userID))
 		require.Equal(t, http.StatusOK, status, string(body))
 
@@ -105,8 +117,21 @@ func Test_ProfileLink(t *testing.T) {
 		linked, err := profileSvc.GetProfile(context.Background(), anonymous.ProfileID, org.ID)
 		require.NoError(t, err)
 		require.Equal(t, userID, linked.UserID)
-		// Nothing to unify against, so the profile stays a master of its own.
-		require.Nil(t, linked.MergedTo)
+	})
+
+	t.Run("Link_UserId_Without_Permanent_Profile_Is_Rejected", func(t *testing.T) {
+		anonymous, err := profileSvc.CreateProfile(context.Background(), profileModel.ProfileRequest{
+			IdentityAttributes: map[string]interface{}{"email": []interface{}{"anon-6@wso2.com"}},
+		}, org.ID)
+		require.NoError(t, err)
+
+		status, body := doLink(t, router, org.Handle, linkBody(anonymous.ProfileID, "user-"+uuid.New().String()))
+		require.Equal(t, http.StatusNotFound, status, string(body))
+		require.Contains(t, string(body), "CDS-11019")
+
+		unchanged, err := profileSvc.GetProfile(context.Background(), anonymous.ProfileID, org.ID)
+		require.NoError(t, err)
+		require.Empty(t, unchanged.UserID)
 	})
 
 	t.Run("Link_With_Missing_Identifier_Is_Rejected", func(t *testing.T) {
@@ -146,11 +171,11 @@ func Test_ProfileLink(t *testing.T) {
 		}, org.ID)
 		require.NoError(t, err)
 
-		firstUser := "user-" + uuid.New().String()
+		firstUser := createPermanentProfile(t)
 		status, body := doLink(t, router, org.Handle, linkBody(anonymous.ProfileID, firstUser))
 		require.Equal(t, http.StatusOK, status, string(body))
 
-		secondUser := "user-" + uuid.New().String()
+		secondUser := createPermanentProfile(t)
 		status, body = doLink(t, router, org.Handle, linkBody(anonymous.ProfileID, secondUser))
 		require.Equal(t, http.StatusConflict, status, string(body))
 
@@ -165,7 +190,7 @@ func Test_ProfileLink(t *testing.T) {
 		}, org.ID)
 		require.NoError(t, err)
 
-		userID := "user-" + uuid.New().String()
+		userID := createPermanentProfile(t)
 		payload := linkBody(anonymous.ProfileID, userID)
 
 		status, body := doLink(t, router, org.Handle, payload)

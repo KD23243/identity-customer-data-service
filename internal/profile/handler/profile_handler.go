@@ -896,22 +896,29 @@ func (ph *ProfileHandler) LinkProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// When the user already has a profile, the anonymous identity attributes only fill those it has no value for.
-	identityAttributes := existingProfile.IdentityAttributes
+	// Link only to a user that has a permanent profile.
 	userProfile, err := profilesService.FindProfileByUserID(ctx, userID, org.ID)
 	if err != nil && !utils.HasClientErrorCode(err, errors2.ProfileNotFound.Code) {
 		utils.HandleError(w, err)
 		return
 	}
-	if err == nil && userProfile != nil {
-		identityAttributes = profileService.WithoutAttributesOf(identityAttributes, userProfile.IdentityAttributes)
+	if err != nil || userProfile == nil {
+		clientError := errors2.NewClientError(errors2.ErrorMessage{
+			Code:        errors2.NoPermanentProfile.Code,
+			Message:     errors2.NoPermanentProfile.Message,
+			Description: errors2.NoPermanentProfile.Description,
+		}, http.StatusNotFound)
+		utils.HandleError(w, clientError)
+		return
 	}
 
+	// Keep only the anonymous identity attributes that the permanent profile has no value for.
 	profileRequest := model.ProfileRequest{
-		UserID:             userID,
-		IdentityAttributes: identityAttributes,
-		Traits:             existingProfile.Traits,
-		ApplicationData:    profileService.WideAppDataMap(existingProfile.ApplicationData),
+		UserID: userID,
+		IdentityAttributes: profileService.WithoutAttributesOf(existingProfile.IdentityAttributes,
+			userProfile.IdentityAttributes),
+		Traits:          existingProfile.Traits,
+		ApplicationData: profileService.WideAppDataMap(existingProfile.ApplicationData),
 	}
 
 	_, err = profilesService.UpdateProfile(ctx, profileID, org.ID, profileRequest)

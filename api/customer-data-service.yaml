@@ -273,9 +273,12 @@ paths:
       tags: [Profile]
       summary: Link an anonymous profile to a user
       description: |
-        Sets the `user_id` of an anonymous profile. If the user already has a profile, the
-        anonymous `identity_attributes` only fill those it has no value for: the identity
-        provider is the source of truth for the identity attributes of a profile linked to a user.
+        Sets the `user_id` of an anonymous profile. The user must already have a permanent profile,
+        which the identity provider creates when it syncs the user. Otherwise the link is rejected
+        with `CDS-11019`. The anonymous `identity_attributes` only fill those the permanent profile
+        has no value for: the identity provider is the source of truth for the identity attributes
+        of a profile linked to a user, and unification merges the anonymous profile into the
+        permanent one.
         The call is idempotent: linking a profile to the user it is already linked to returns
         a 200 with no change.
 
@@ -307,9 +310,15 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/ProfileNotFound'
+          description: |
+            Not Found. The profile does not exist (`CDS-11001`), or the user has no permanent
+            profile (`CDS-11019`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '409':
-          description: Conflict. The profile is already linked to a different user (`PROFILE_ALREADY_LINKED`).
+          description: Conflict. The profile is already linked to a different user (`CDS-11017`).
           content:
             application/json:
               schema:
