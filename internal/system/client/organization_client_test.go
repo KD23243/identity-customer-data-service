@@ -20,6 +20,8 @@ package client
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,6 +101,65 @@ func TestListDescendantOrganizationsFollowsTheNextLink(t *testing.T) {
 		ids = append(ids, org.ID)
 	}
 	assert.Equal(t, []string{"o-1", "o-2", "o-3"}, ids)
+}
+
+// The next page is read from the configured IS host over HTTPS whatever host or scheme IS names in
+// the next link, so the organization's token is never sent anywhere else.
+func TestListDescendantOrganizationsReadsTheNextPageFromTheConfiguredHost(t *testing.T) {
+	elsewhere := 0
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere++
+		writeJSON(w, http.StatusOK, map[string]interface{}{"organizations": []map[string]string{{"id": "stolen"}}})
+	}))
+	t.Cleanup(other.Close)
+	otherHost := strings.TrimPrefix(other.URL, "https://")
+
+	for name, href := range map[string]string{
+		"another host":         "https://" + otherHost + "/t/acme/api/server/v1/organizations?after=o-1",
+		"plain http":           "http://" + otherHost + "/t/acme/api/server/v1/organizations?after=o-1",
+		"another path":         "/t/acme/api/server/v1/users?after=o-1",
+		"scheme-relative host": "//" + otherHost + "/t/acme/api/server/v1/organizations?after=o-1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			is, c := newIdentityServer(t, false)
+			var cursors []string
+			is.handle("/t/acme/api/server/v1/organizations", func(w http.ResponseWriter, r *http.Request) {
+				requireToken(t, r, false)
+				cursors = append(cursors, r.URL.Query().Get("after"))
+				if r.URL.Query().Get("after") == "" {
+					writeJSON(w, http.StatusOK, map[string]interface{}{
+						"organizations": []map[string]string{{"id": "o-1"}},
+						"links":         []map[string]string{{"rel": "next", "href": href}},
+					})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]interface{}{"organizations": []map[string]string{{"id": "o-2"}}})
+			})
+
+			orgs, err := c.ListDescendantOrganizations("acme")
+
+			require.NoError(t, err)
+			assert.Equal(t, 0, elsewhere, "the token went to a host IS named in the next link")
+			assert.Equal(t, []string{"", "o-1"}, cursors, "the next page is read from the configured IS host")
+			require.Len(t, orgs, 2)
+			assert.Equal(t, "o-2", orgs[1].ID)
+		})
+	}
+}
+
+func TestListDescendantOrganizationsFailsOnANextLinkItCannotRead(t *testing.T) {
+	is, c := newIdentityServer(t, false)
+	is.handle("/t/acme/api/server/v1/organizations", func(w http.ResponseWriter, r *http.Request) {
+		require.Empty(t, r.URL.Query().Get("after"), "no request follows a link that cannot be read")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"organizations": []map[string]string{{"id": "o-1"}},
+			"links":         []map[string]string{{"rel": "next", "href": "https://%zz/organizations"}},
+		})
+	})
+
+	_, err := c.ListDescendantOrganizations("acme")
+
+	requireServerError(t, err)
 }
 
 func TestListDescendantOrganizationsFailure(t *testing.T) {
