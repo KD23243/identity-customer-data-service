@@ -71,7 +71,7 @@ func newProfileHandlerEnv(t *testing.T) *profileHandlerEnv {
 		testDB.Terminate()
 	})
 	auth := setup.InstallAuthStub(t, "profile:view", "profile:create", "profile:update", "profile:delete",
-		"profile:link")
+		"profile:link", "profile_consent:view", "profile_consent:update")
 
 	handle := fmt.Sprintf("acme-%d", profileHandlerOrgCounter.Add(1))
 	env := &profileHandlerEnv{ctx: context.Background(), db: testDB.DB, handle: handle, orgID: setup.TestOrgID(handle),

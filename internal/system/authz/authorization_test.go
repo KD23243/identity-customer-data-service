@@ -19,9 +19,14 @@
 package authz
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v2"
 
 	"github.com/wso2/identity-customer-data-service/internal/system/config"
 	"github.com/wso2/identity-customer-data-service/internal/system/log"
@@ -99,4 +104,51 @@ func TestValidatePermission_existingPrimaryOrgBehavior(t *testing.T) {
 	assert.False(t, ValidatePermission("", "profile:view"), "no scopes")
 	assert.False(t, ValidatePermission("internal_cds_profile_view", "profile:delete"), "an unknown operation")
 	assert.False(t, ValidatePermission("internal_cds_profile_view_all", "profile:view"), "no prefix match")
+}
+
+// shippedRequiredScopes reads the scope map of the shipped deployment configuration.
+func shippedRequiredScopes(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "repository", "conf", "deployment.yaml"))
+	require.NoError(t, err)
+	var deployment struct {
+		AuthServer struct {
+			RequiredScopes map[string][]string `yaml:"required_scopes"`
+		} `yaml:"auth_server"`
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &deployment))
+	require.NotEmpty(t, deployment.AuthServer.RequiredScopes)
+	return deployment.AuthServer.RequiredScopes
+}
+
+func TestShippedScopes_profileConsentsHaveTheirOwnScopes(t *testing.T) {
+	setScopes(t, shippedRequiredScopes(t))
+	const subOrg = "0a1b2c3d"
+	profileScopes := "internal_cds_profile_view internal_cds_profile_update"
+	orgProfileScopes := "internal_org_cds_profile_view internal_org_cds_profile_update"
+
+	for operation, scope := range map[string]string{
+		"profile_consent:view":   "internal_cds_profile_consent_view",
+		"profile_consent:update": "internal_cds_profile_consent_update",
+	} {
+		orgScope := strings.Replace(scope, "internal_cds_", "internal_org_cds_", 1)
+		t.Run(operation, func(t *testing.T) {
+			assert.True(t, ValidatePermission(scope, OperationFor(operation, "")))
+			assert.False(t, ValidatePermission(profileScopes, OperationFor(operation, "")),
+				"the profile scopes must not authorize a consent operation")
+			assert.False(t, ValidatePermission(orgScope, OperationFor(operation, "")),
+				"an org scope must not authorize a primary org request")
+
+			assert.True(t, ValidatePermission(orgScope, OperationFor(operation, subOrg)))
+			assert.False(t, ValidatePermission(orgProfileScopes, OperationFor(operation, subOrg)),
+				"the org profile scopes must not authorize a consent operation")
+			assert.False(t, ValidatePermission(scope, OperationFor(operation, subOrg)),
+				"a primary org scope must not authorize a sub org request")
+		})
+	}
+
+	assert.False(t, ValidatePermission("internal_cds_profile_consent_update", "profile_consent:view"),
+		"the update scope does not read consents")
+	assert.False(t, ValidatePermission("internal_cds_profile_consent_view internal_cds_profile_consent_update",
+		"profile:update"), "the consent scopes do not update profiles")
 }

@@ -143,6 +143,26 @@ PUT  /t/{orgHandle}/cds/api/v1/profiles/{profileId}/consents
 
 The `PUT` replaces the full consent record set for the profile. Mandatory categories cannot be included in the payload — attempting to do so returns `403`.
 
+The consent records have scopes of their own. The profile scopes do not authorize these calls:
+
+| Call | Operation | Scope (root organization) | Scope (sub organization) |
+|---|---|---|---|
+| `GET .../consents` | `profile_consent:view` | `internal_cds_profile_consent_view` | `internal_org_cds_profile_consent_view` |
+| `PUT .../consents` | `profile_consent:update` | `internal_cds_profile_consent_update` | `internal_org_cds_profile_consent_update` |
+
+A consent unlocks profile data for the applications that read profiles. Give the update scope only to the
+application that records the consent of the user, and not to every application that updates profiles. The Identity
+Server lists these scopes under the API resource "Customer Data Service profile management API", next to the
+profile scopes.
+
+> **Upgrade.** Before this change, the consent calls used the profile view and update scopes. After the upgrade:
+> - Add the `profile_consent:*` and `org:profile_consent:*` entries of the shipped
+>   `repository/conf/deployment.yaml` to a `deployment.yaml` that you keep from an earlier release. Without them,
+>   CDD refuses every consent call.
+> - Use an Identity Server release that defines the consent scopes.
+> - Authorize the new scopes of the profile management API resource to each application that reads or records
+>   consents, and add them to its token request.
+
 ### Example — reading a profile's consents
 
 ```

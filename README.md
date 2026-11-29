@@ -60,6 +60,9 @@ Lightweight, extensible Customer Data Server built to power personalized experie
         - profile:view: "internal_cds_profile_view"
         - profile:delete: "internal_cds_profile_delete"
 
+        - profile_consent:view: "internal_cds_profile_consent_view"
+        - profile_consent:update: "internal_cds_profile_consent_update"
+
         - unification_rules:view: "internal_cds_unification_rule_view"
         - unification_rules:create: "internal_cds_unification_rule_create"
         - unification_rules:update: "internal_cds_unification_rule_update"
