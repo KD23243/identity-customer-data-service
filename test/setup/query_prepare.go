@@ -68,8 +68,8 @@ func CompleteStatement(name, statement string) string {
 	case "IRGetProfilesByIDs":
 		return fmt.Sprintf(statement, "$1")
 	case "IRFindCandidateIDsByKeys":
-		// An IN list plus the positions of the exclude and limit arguments.
-		return fmt.Sprintf(statement, "$1", 2, 3)
+		// An IN list plus the positions of the exclude, limit, and scan limit arguments.
+		return fmt.Sprintf(statement, "$3", 4, 5, 6)
 	case "IRInsertBlockingKeys":
 		return fmt.Sprintf(statement, "($1, $2, $3, $4)")
 	case "GetProfileIDsWithFiltersBase":

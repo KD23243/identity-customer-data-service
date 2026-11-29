@@ -749,11 +749,19 @@ var IRInsertBlockingKeys = newQuery("CDS-IDR-05",
 				 VALUES %s ON CONFLICT DO NOTHING`)
 
 // IRFindCandidateIDsByKeys returns the profiles that share a blocking key value with the incoming profile.
-// The %s is the IN list of key values, and the %d placeholders take the excluded profile ID and the limit.
+// The %[1]s is the IN list of key values, and the %d placeholders take the excluded profile ID (2), the
+// limit of distinct profiles (3), and the limit of rows that the scan reads (4).
+//
+// The inner LIMIT bounds the scan: without it, the database reads every row of the keys before DISTINCT
+// and the outer LIMIT apply, which for a crowded key is thousands of rows. A (key, profile) pair is unique,
+// so when the keys hold no more distinct profiles than the outer limit, they hold fewer rows than the
+// inner limit of (keys × outer limit), and the result is complete.
 var IRFindCandidateIDsByKeys = newQuery("CDS-IDR-06",
-	`SELECT DISTINCT profile_id FROM blocking_keys
-				 WHERE org_id = $1 AND attribute_name = $2 AND key_value IN (%s)
-				   AND profile_id != $%d LIMIT $%d`)
+	`SELECT DISTINCT profile_id FROM (
+				 SELECT profile_id FROM blocking_keys
+				 WHERE org_id = $1 AND attribute_name = $2 AND key_value IN (%[1]s)
+				   AND profile_id != $%[2]d LIMIT $%[4]d) candidates
+				 LIMIT $%[3]d`)
 
 // IRCountProfilesByBlockingKey reports how many profiles in an org share one exact key
 // value, which is how common that value is within the tenant.

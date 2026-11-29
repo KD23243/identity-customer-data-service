@@ -113,6 +113,34 @@ func TestCandidatesAreFoundByTheirBlockingKeys(t *testing.T) {
 	assert.Empty(t, other, "keys are per organization")
 }
 
+// TestTheBoundedCandidateScanGivesTheFullResult covers the scan limit of the candidate query. Keys that
+// share their profiles give more rows than distinct profiles, and the scan still returns every profile.
+// A group with more distinct profiles than the limit is crowded, also when one of its keys is small.
+func TestTheBoundedCandidateScanGivesTheFullResult(t *testing.T) {
+	env := newIndexEnv(t)
+	shared := []string{"p-1", "p-2", "p-3"}
+	for _, id := range shared {
+		env.addProfile(t, id, "Colombo", id+"@b.c")
+		require.NoError(t, InsertBlockingKeys(env.ctx, id, env.orgID, keys("traits.name", "a", "b", "c")))
+	}
+	for i := range 8 {
+		id := fmt.Sprintf("crowd-%d", i)
+		env.addProfile(t, id, "Kandy", id+"@b.c")
+		require.NoError(t, InsertBlockingKeys(env.ctx, id, env.orgID, keys("traits.name", "busy")))
+	}
+	find := func(values []string, max int) []string {
+		got, err := FindCandidateIDsByKeys(env.ctx, env.orgID, "traits.name", values, "", max)
+		require.NoError(t, err)
+		return got
+	}
+
+	assert.ElementsMatch(t, shared, find([]string{"a", "b", "c"}, 3),
+		"9 rows, but 3 distinct profiles, which is not more than the limit")
+	assert.ElementsMatch(t, shared, find([]string{"a", "a", "b"}, 3), "a repeated key value is read once")
+	assert.Empty(t, find([]string{"busy"}, 3), "8 profiles share the key")
+	assert.Empty(t, find([]string{"a", "busy"}, 3), "a crowded key makes its group crowded")
+}
+
 func TestUpsertReplacesTheKeysOfAProfile(t *testing.T) {
 	env := newIndexEnv(t)
 	env.addProfile(t, "p-1", "Colombo", "a@b.c")

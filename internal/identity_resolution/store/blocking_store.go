@@ -323,6 +323,7 @@ func FindCandidateIDsByKeys(ctx context.Context,
 ) ([]string, error) {
 	logger := log.GetLogger()
 
+	keyValues = distinctValues(keyValues)
 	if len(keyValues) == 0 {
 		return []string{}, nil
 	}
@@ -353,10 +354,17 @@ func FindCandidateIDsByKeys(ctx context.Context,
 
 	args = append(args, maxResults+1)
 	limitArgIdx := argIdx
+	argIdx++
+
+	// Each key holds a profile at most once, so this many rows always cover more than maxResults
+	// distinct profiles when the group is crowded, and all rows when it is not.
+	args = append(args, len(keyValues)*(maxResults+1))
+	scanLimitArgIdx := argIdx
 
 	query := scripts.IRFindCandidateIDsByKeys.Format(strings.Join(inClauses, ", "),
 		excludeArgIdx,
 		limitArgIdx,
+		scanLimitArgIdx,
 	)
 
 	results, err := dbClient.ExecuteQueryContext(ctx, query, args...)
@@ -386,6 +394,20 @@ func FindCandidateIDsByKeys(ctx context.Context,
 	}
 
 	return profileIDs, nil
+}
+
+// distinctValues returns the values without duplicates, in their first order.
+func distinctValues(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
 }
 
 // GetProfilesByIDs loads the profiles with the given IDs for scoring. A row that cannot be read is logged and
