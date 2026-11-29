@@ -80,9 +80,10 @@ var mssqlStatements = map[string]string{
 	"CDS-IDR-05": `INSERT INTO blocking_keys (profile_id, org_id, attribute_name, key_value)
 		VALUES %s`,
 
-	"CDS-IDR-06": `SELECT DISTINCT TOP ($%[3]d) profile_id FROM blocking_keys
+	"CDS-IDR-06": `SELECT DISTINCT TOP ($%[3]d) profile_id FROM (
+		SELECT TOP ($%[4]d) profile_id FROM blocking_keys
 		WHERE org_id = $1 AND attribute_name = $2 AND key_value IN (%[1]s)
-		AND profile_id != $%[2]d`,
+		AND profile_id != $%[2]d) candidates`,
 
 	"CDS-IDR-08": `MERGE review_tasks WITH (HOLDLOCK) AS t
 		USING (SELECT $3 AS incoming_profile_id, $4 AS candidate_profile_id) AS s
