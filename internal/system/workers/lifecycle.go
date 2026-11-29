@@ -22,9 +22,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"github.com/wso2/identity-customer-data-service/internal/system/utils"
 )
 
-// jobLifecycle tracks the jobs one queue consumer runs. It lets shutdown stop
+// jobLifecycle tracks the jobs one worker runs: a queue consumer, or the index
+// jobs of unification rule changes (index_jobs.go). It lets shutdown stop
 // new jobs, wait for the jobs that are already at work, and end them when the
 // deadline passes.
 type jobLifecycle struct {
@@ -76,6 +79,22 @@ func (l *jobLifecycle) run(work func(ctx context.Context)) error {
 	defer l.active.Done()
 
 	work(l.ctx)
+	return nil
+}
+
+// start runs one job on a goroutine of its own under the worker context. The
+// job counts as active before start returns, so a stop that begins right after
+// still waits for it. A panic in the job is recovered and logged under name,
+// and the job still counts as finished. It refuses a job that arrives after
+// the worker has started to stop.
+func (l *jobLifecycle) start(name string, work func(ctx context.Context)) error {
+	if !l.begin() {
+		return ErrWorkerStopping
+	}
+	utils.SafeGo(name, func() {
+		defer l.active.Done()
+		work(l.ctx)
+	})
 	return nil
 }
 

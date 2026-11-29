@@ -574,6 +574,80 @@ func flattenProfile(p *profileModel.Profile) map[string]interface{} {
 	return flat
 }
 
+// indexOrder runs the index jobs of one attribute of one organization one after another, in
+// the order the rule changes that started them were made. Without it, a rule switched off and
+// at once on again starts a removal and a backfill that run side by side, and a removal that
+// ends last leaves the active rule with no index at all.
+var indexOrder = struct {
+	mu   sync.Mutex
+	last map[string]chan struct{}
+}{last: map[string]chan struct{}{}}
+
+// runIndexJob starts an index job; tests replace it to control the job context.
+var runIndexJob = workers.RunIndexJob
+
+// scheduleIndexJob starts job in the background as an index job (workers.RunIndexJob), after
+// every earlier index job of the same attribute in the organization has finished. The order
+// is fixed before it returns, so the order of the API calls is the order of the jobs.
+func scheduleIndexJob(name, orgID, attributeName string, job func(ctx context.Context)) {
+	key := orgID + "|" + attributeName
+	done := make(chan struct{})
+
+	indexOrder.mu.Lock()
+	previous := indexOrder.last[key]
+	indexOrder.last[key] = done
+	indexOrder.mu.Unlock()
+
+	finish := func() {
+		indexOrder.mu.Lock()
+		if indexOrder.last[key] == done {
+			delete(indexOrder.last, key)
+		}
+		indexOrder.mu.Unlock()
+		close(done)
+	}
+
+	started := runIndexJob(name, func(ctx context.Context) {
+		defer finish()
+		if previous != nil {
+			select {
+			case <-previous:
+			case <-ctx.Done():
+				return
+			}
+		}
+		job(ctx)
+	})
+	if !started {
+		finish()
+	}
+}
+
+// StartIndexBackfill indexes the existing profiles of the organization for rule in the
+// background. Called when a rule is added active or switched on.
+func StartIndexBackfill(orgID string, rule urModel.UnificationRule) {
+	scheduleIndexJob("unification rule index backfill", orgID, rule.PropertyName, func(ctx context.Context) {
+		IndexNewAttribute(ctx, orgID, rule)
+	})
+}
+
+// StartIndexRemoval removes the index of an attribute in the background. Called when an
+// active rule is switched off or deleted.
+func StartIndexRemoval(orgID, attributeName string) {
+	scheduleIndexJob("unification rule index removal", orgID, attributeName, func(ctx context.Context) {
+		RemoveAttributeIndex(ctx, orgID, attributeName)
+	})
+}
+
+// StartIndexRebuild replaces the index of an active rule in the background. Called when a
+// change to the rule changes the shape of the keys it writes.
+func StartIndexRebuild(orgID string, rule urModel.UnificationRule) {
+	scheduleIndexJob("unification rule index rebuild", orgID, rule.PropertyName, func(ctx context.Context) {
+		RemoveAttributeIndex(ctx, orgID, rule.PropertyName)
+		IndexNewAttribute(ctx, orgID, rule)
+	})
+}
+
 // backfillsInFlight prevents two backfills of the same attribute running at once. Rapid
 // toggling of a rule would otherwise start overlapping full-org scans that duplicate each
 // other's work and compete for connections.
