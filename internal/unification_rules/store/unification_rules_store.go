@@ -138,7 +138,7 @@ func GetUnificationRules(ctx context.Context, orgID string) ([]model.Unification
 
 	rulesCache.Set(orgID, rules)
 
-	logger.Info(fmt.Sprintf("Successfully fetched all unification rules for organization: %s", orgID))
+	logger.Debug(fmt.Sprintf("Successfully fetched all unification rules for organization: %s", orgID))
 	return rules, nil
 }
 
@@ -184,7 +184,7 @@ func GetUnificationRule(ctx context.Context, ruleID, orgID string) (*model.Unifi
 
 	rule := scanUnificationRule(results[0])
 
-	logger.Info("Successfully fetched unification rule for rule_id: " + ruleID)
+	logger.Debug("Successfully fetched unification rule for rule_id: " + ruleID)
 	return &rule, nil
 }
 

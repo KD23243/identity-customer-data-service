@@ -20,11 +20,8 @@
 package cache
 
 import (
-	"fmt"
 	"sync"
 	"time"
-
-	"github.com/wso2/identity-customer-data-service/internal/system/log"
 )
 
 // CacheItem is a cached value and the time it expires.
@@ -58,8 +55,6 @@ func NewCache(defaultTTL time.Duration) *Cache {
 
 // Set adds an item to the cache
 func (c *Cache) Set(key string, value interface{}) {
-	logger := log.GetLogger()
-	logger.Debug(fmt.Sprint("Setting cache for key: ", key))
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -98,19 +93,15 @@ func (c *Cache) sweepExpiredLocked() {
 
 // Get retrieves an item from the cache
 func (c *Cache) Get(key string) (interface{}, bool) {
-	logger := log.GetLogger()
-	logger.Debug(fmt.Sprint("Getting cache for key: ", key))
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 
 	item, found := c.items[key]
 	if !found {
-		logger.Debug(fmt.Sprint("Cache not found for key: ", key))
 		return nil, false
 	}
 	// Check if expired
 	if time.Now().After(item.Expiration) {
-		logger.Debug(fmt.Sprint("Cache expired for key: ", key))
 		c.mutex.RUnlock()
 		c.mutex.Lock()
 		// Re-check: another writer may have refreshed the entry while the lock was handed over.

@@ -402,7 +402,7 @@ func mergeUnificationCandidate(ctx context.Context, orgID string, candidateID st
 		return false, nil
 	}
 	if candidate.UserID != "" && incoming.UserID != "" && candidate.UserID != incoming.UserID {
-		logger.Info(fmt.Sprintf("Not merging profiles %s and %s: different user IDs", candidateID, incoming.ProfileID))
+		logger.Warn(fmt.Sprintf("Not merging profiles %s and %s: different user IDs", candidateID, incoming.ProfileID))
 		return false, nil
 	}
 	candidate.ApplicationData, err = profileStore.FetchApplicationData(ctx, candidateID)
@@ -637,9 +637,8 @@ func mergeMatchedProfiles(ctx context.Context, orgID string, existingMasterProfi
 
 	// ── Case: Both permanent with different userIds — do not merge ──
 	if hasUserIDExisting && hasUserIDNew && existingMasterProfile.UserID != newProfile.UserID {
-		logger.Info(fmt.Sprintf("Not merging profiles %s and %s — different userIds (%s vs %s)",
-			existingMasterProfile.ProfileID, newProfile.ProfileID,
-			existingMasterProfile.UserID, newProfile.UserID))
+		logger.Warn(fmt.Sprintf("Not merging profiles %s and %s: different user IDs",
+			existingMasterProfile.ProfileID, newProfile.ProfileID))
 		return nil, nil
 	}
 

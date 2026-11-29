@@ -20,6 +20,9 @@ package cache
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +122,30 @@ func TestConcurrentReadsAndWrites(t *testing.T) {
 	}
 	for w := 0; w < 4; w++ {
 		<-done
+	}
+}
+
+func TestCacheDoesNotLogItsKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cds.log")
+	options := log.Options{Level: "DEBUG", Output: log.OutputOptions{File: log.FileOutput(path)}}
+	if err := log.Configure(options); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Init("error") }()
+
+	key := "org-1|identity_attributes.email|person@example.com"
+	c := NewCache(10 * time.Millisecond)
+	c.Get(key)
+	c.Set(key, 1)
+	c.Get(key)
+	time.Sleep(20 * time.Millisecond)
+	c.Get(key)
+
+	content, err := os.ReadFile(path) // #nosec G304 -- the test reads a file in its temporary directory.
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "person@example.com") {
+		t.Errorf("the log has the cache key: %s", content)
 	}
 }

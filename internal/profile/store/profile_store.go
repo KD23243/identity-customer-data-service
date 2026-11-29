@@ -838,7 +838,7 @@ func UpsertAppDatum(ctx context.Context, profileID string, appID string, updates
 		actualKey := strings.TrimPrefix(key, "application_data.")
 		// Merge into app_specific_data
 		existingVal := appData.AppSpecificData[actualKey]
-		log.GetLogger().Info("Merging key: " + actualKey)
+		log.GetLogger().Debug("Merging key: " + actualKey)
 		appData.AppSpecificData[actualKey] = enrichFieldValues(existingVal, incomingVal)
 	}
 
@@ -1127,7 +1127,7 @@ func GetAllProfilesWithFilter(ctx context.Context,
 	for _, f := range filters {
 		parts := strings.SplitN(f, " ", 3)
 		if len(parts) != 3 {
-			errorMsg := fmt.Sprintf("Invalid filter format: %s", f)
+			errorMsg := "Invalid filter format. A filter has the form: <attribute> <operator> <value>."
 			logger.Debug(errorMsg)
 			return nil, false, errors2.NewServerError(errors2.ErrorMessage{
 				Code:        errors2.FilterProfile.Code,
@@ -1719,7 +1719,7 @@ func UpdateProfileReferences(ctx context.Context, parentProfile model.Profile, c
 // for each link.
 func FetchReferencedProfiles(ctx context.Context, referenceProfileID string) ([]model.Reference, error) {
 	logger := log.GetLogger()
-	logger.Info(fmt.Sprintf("Fetching referenced profiles for profile: %s", referenceProfileID))
+	logger.Debug(fmt.Sprintf("Fetching referenced profiles for profile: %s", referenceProfileID))
 
 	dbClient, err := provider.NewDBProvider().GetDBClient()
 	if err != nil {
@@ -1757,9 +1757,9 @@ func FetchReferencedProfiles(ctx context.Context, referenceProfileID string) ([]
 	}
 
 	if len(children) == 0 {
-		logger.Info(fmt.Sprintf("No referenced profiles found for parent profile: %s", referenceProfileID))
+		logger.Debug(fmt.Sprintf("No referenced profiles found for parent profile: %s", referenceProfileID))
 	} else {
-		logger.Info(fmt.Sprintf("Successfully fetched child profiles for parent profile: %s", referenceProfileID))
+		logger.Debug(fmt.Sprintf("Successfully fetched child profiles for parent profile: %s", referenceProfileID))
 	}
 	return children, nil
 }
@@ -1975,7 +1975,7 @@ func CreateProfileCookie(ctx context.Context, profileCookie model.ProfileCookie)
 		profileCookie.IsActive,
 	)
 	if err != nil {
-		errorMsg := fmt.Sprintf("Failed creating the profile cookie with Id: %s", profileCookie.CookieID)
+		errorMsg := fmt.Sprintf("Failed creating the profile cookie of profile: %s", profileCookie.ProfileID)
 		logger.Debug(errorMsg, log.Error(err))
 		serverError := errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.CreateProfileCookie.Code,
@@ -2041,7 +2041,7 @@ func GetProfileCookie(ctx context.Context, cookie, orgID string) (*model.Profile
 	dbClient, err := provider.NewDBProvider().GetDBClient()
 	logger := log.GetLogger()
 	if err != nil {
-		errorMsg := fmt.Sprintf("Failed to get db client while fetching profile cookie: %s", cookie)
+		errorMsg := "Failed to get db client while fetching a profile cookie."
 		logger.Debug(errorMsg, log.Error(err))
 		serverError := errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.GetProfileCookie.Code,
@@ -2057,11 +2057,11 @@ func GetProfileCookie(ctx context.Context, cookie, orgID string) (*model.Profile
 	results, err := dbClient.ExecuteQueryContext(ctx, query, cookie, orgID)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		logger.Debug(fmt.Sprintf("No profile cookie found with the given cookie: %s", cookie))
+		logger.Debug("No profile cookie found with the given cookie.")
 		return nil, nil
 	}
 	if err != nil {
-		errorMsg := fmt.Sprintf("Failed fetching profile cookie: %s", cookie)
+		errorMsg := "Failed fetching a profile cookie."
 		logger.Debug(errorMsg, log.Error(err))
 		return nil, errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.GetProfileCookie.Code,
@@ -2070,7 +2070,7 @@ func GetProfileCookie(ctx context.Context, cookie, orgID string) (*model.Profile
 		}, err)
 	}
 	if len(results) == 0 {
-		logger.Debug(fmt.Sprintf("No profile cookie found with the given cookie: %s", cookie))
+		logger.Debug("No profile cookie found with the given cookie.")
 		return nil, nil
 	}
 
@@ -2120,7 +2120,7 @@ func UpdateProfileCookieByCookieID(ctx context.Context, cookieID string, isActiv
 	dbClient, err := provider.NewDBProvider().GetDBClient()
 	logger := log.GetLogger()
 	if err != nil {
-		errorMsg := fmt.Sprintf("Failed to get db client while updating profile cookie: %s", cookieID)
+		errorMsg := "Failed to get db client while updating a profile cookie."
 		logger.Debug(errorMsg, log.Error(err))
 		serverError := errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.UpdateProfileCookie.Code,
@@ -2135,7 +2135,7 @@ func UpdateProfileCookieByCookieID(ctx context.Context, cookieID string, isActiv
 
 	_, err = dbClient.ExecuteQueryContext(ctx, query, isActive, cookieID)
 	if err != nil {
-		errorMsg := fmt.Sprintf("Failed updating the profile cookie: %s", cookieID)
+		errorMsg := "Failed updating a profile cookie."
 		logger.Debug(errorMsg, log.Error(err))
 		serverError := errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.UpdateProfileCookie.Code,
