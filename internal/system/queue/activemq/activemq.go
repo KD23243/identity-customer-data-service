@@ -540,8 +540,12 @@ func NewProfileQueue(addr, username, password, destination string, tlsCfg config
 
 // Enqueue marshals the profile to JSON and sends it to ActiveMQ.
 //
-// Retry policy: if the initial send fails (typically a dead connection),
-// Enqueue reconnects once and retries a single time. This is intentionally
+// Retry policy: if the initial send fails on a dead connection, Enqueue
+// reconnects once and retries a single time. A send timeout is different: the
+// broker is busy (for example under producer flow control), so the connection
+// is kept, and Enqueue returns the error. A reconnect would not make the broker
+// faster, and the close of the old connection could discard sends that are
+// still queued in go-stomp. This is intentionally
 // limited compared to the unlimited-retry loop in Start, because Enqueue is
 // called in the request path where blocking indefinitely is unacceptable.
 // Callers that need stronger delivery guarantees should persist the item and
@@ -553,6 +557,9 @@ func (q *ProfileQueue) Enqueue(profile profileModel.Profile) error {
 	}
 
 	if err := q.producer.send(q.destination, data); err != nil {
+		if errors.Is(err, stomp.ErrMsgSendTimeout) {
+			return fmt.Errorf("activemq: the broker did not take profile %s in time: %w", profile.ProfileID, err)
+		}
 		log.GetLogger().Error(fmt.Sprintf(
 			"activemq: send failed for profile %s, will reconnect and retry: %v",
 			profile.ProfileID, err))
@@ -769,6 +776,10 @@ func (q *SchemaSyncQueue) Enqueue(sync schemaModel.ProfileSchemaSync) error {
 	}
 
 	if err := q.producer.send(q.destination, data); err != nil {
+		if errors.Is(err, stomp.ErrMsgSendTimeout) {
+			return fmt.Errorf("activemq: the broker did not take the schema sync for tenant %s in time: %w",
+				sync.OrgHandle, err)
+		}
 		log.GetLogger().Error(fmt.Sprintf(
 			"activemq: send failed for schema sync tenant %s, will reconnect and retry: %v",
 			sync.OrgHandle, err))
