@@ -25,6 +25,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -52,6 +53,19 @@ const (
 	initialBackoff    = 2 * time.Second
 	maxBackoff        = 60 * time.Second
 	backoffMultiplier = 2
+)
+
+var (
+	// sendTimeout is the time that a send waits for the I/O loop of go-stomp to
+	// take the frame.
+	sendTimeout = stomp.DefaultMsgSendTimeout
+	// retireTimeout is the time that a replaced connection gets for a graceful
+	// disconnect before its socket is closed by force.
+	retireTimeout = 5 * time.Second
+	// connectTimeout bounds the STOMP handshake of a new connection. Without it,
+	// a broker that accepts the socket but never answers CONNECT holds the dial
+	// for good.
+	connectTimeout = 10 * time.Second
 )
 
 func init() {
@@ -99,6 +113,11 @@ type managedConn struct {
 	// returns the same answer.
 	closeOnce sync.Once
 	closeErr  error
+
+	// retiring holds the connections that a reconnect replaced and that are
+	// still being closed, keyed by a channel that is closed when they are. It is
+	// read and written under mu, so that a close also ends them in its deadline.
+	retiring map[chan struct{}]net.Conn
 }
 
 func newManagedConn(addr, username, password string, tlsCfg config.TLSConfig) (*managedConn, error) {
@@ -142,6 +161,7 @@ func (mc *managedConn) dial() error {
 		// the negotiated interval. TCP keepalive (set below) provides
 		// equivalent liveness detection for half-open connections.
 		stomp.ConnOpt.HeartBeat(0, 0),
+		stomp.ConnOpt.MsgSendTimeout(sendTimeout),
 	}
 
 	// Use a dialer with an explicit connect timeout and TCP keepalive.
@@ -193,7 +213,9 @@ func (mc *managedConn) dial() error {
 		return fmt.Errorf("activemq: dial %s: %w", mc.addr, err)
 	}
 
-	stompConn, err := stomp.Connect(netConn, opts...)
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	stompConn, err := stomp.ConnectWithContext(ctx, netConn, opts...)
+	cancel()
 	if err != nil {
 		_ = netConn.Close() // prevent fd leak if STOMP handshake fails
 		return fmt.Errorf("activemq: dial %s: %w", mc.addr, err)
@@ -205,16 +227,54 @@ func (mc *managedConn) dial() error {
 		_ = netConn.Close()
 		return fmt.Errorf("activemq: the connection to %s was not installed because the queue is closed", mc.addr)
 	}
-	oldConn := mc.conn
+	oldConn, oldNetConn := mc.conn, mc.netConn
 	mc.conn = stompConn
 	mc.netConn = netConn
 	mc.generation++
+	var retired chan struct{}
+	if oldConn != nil {
+		retired = make(chan struct{})
+		if mc.retiring == nil {
+			mc.retiring = map[chan struct{}]net.Conn{}
+		}
+		mc.retiring[retired] = oldNetConn
+	}
 	mc.mu.Unlock()
 
 	if oldConn != nil {
-		_ = oldConn.Disconnect()
+		go func() {
+			retire(oldConn, oldNetConn, retireTimeout)
+			mc.mu.Lock()
+			delete(mc.retiring, retired)
+			mc.mu.Unlock()
+			close(retired)
+		}()
 	}
 	return nil
+}
+
+// retire ends a connection that a reconnect replaced. It asks for a graceful
+// disconnect, but closes the socket by force when the disconnect does not
+// finish inside timeout. The I/O loop of a stalled connection never answers,
+// and the socket must close so that the broker drops the consumer of the
+// connection and gives its unacknowledged messages to another consumer.
+func retire(conn *stomp.Conn, netConn net.Conn, timeout time.Duration) {
+	disconnected := make(chan struct{})
+	go func() {
+		_ = conn.Disconnect()
+		close(disconnected)
+	}()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-disconnected:
+	case <-timer.C:
+	}
+
+	if netConn != nil {
+		_ = netConn.Close()
+	}
 }
 
 // getConn returns the current connection under a read lock.
@@ -279,8 +339,37 @@ func (mc *managedConn) disconnectWithin(ctx context.Context) error {
 
 	mc.mu.RLock()
 	conn, netConn := mc.conn, mc.netConn
+	retiring := make(map[chan struct{}]net.Conn, len(mc.retiring))
+	for retired, oldNetConn := range mc.retiring {
+		retiring[retired] = oldNetConn
+	}
 	mc.mu.RUnlock()
 
+	err := disconnectCurrent(ctx, conn, netConn)
+
+	// The connections that a reconnect replaced end in the same deadline, so
+	// that no socket stays open after the close returns.
+	for retired, oldNetConn := range retiring {
+		select {
+		case <-retired:
+		case <-ctx.Done():
+			if oldNetConn != nil {
+				_ = oldNetConn.Close()
+			}
+			<-retired
+		}
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("activemq: the shutdown deadline passed, so the connection to %s was closed by force: %w",
+			mc.addr, err)
+	}
+	return err
+}
+
+// disconnectCurrent disconnects the installed connection inside ctx, and closes
+// its socket by force when ctx expires first. It then returns the error of ctx.
+func disconnectCurrent(ctx context.Context, conn *stomp.Conn, netConn net.Conn) error {
 	if conn == nil {
 		return nil
 	}
@@ -298,9 +387,7 @@ func (mc *managedConn) disconnectWithin(ctx context.Context) error {
 		_ = netConn.Close()
 	}
 	<-result
-
-	return fmt.Errorf("activemq: the shutdown deadline passed, so the connection to %s was closed by force: %w",
-		mc.addr, ctx.Err())
+	return ctx.Err()
 }
 
 // reconnectWithBackoff attempts to re-establish the connection, retrying up
@@ -374,28 +461,137 @@ func (mc *managedConn) subscribeCurrent(destination string, ack stomp.AckMode,
 }
 
 // -----------------------------------------------------------------------
+// Queue connections
+// -----------------------------------------------------------------------
+
+// queueConns holds the two connections of one queue. The producer and the
+// consumer do not share a connection: go-stomp writes frames and hands received
+// messages to the subscription on the same goroutine of a connection, so a
+// consumer that falls behind would also block the sends of the request path,
+// and a reconnect for a failed send would also end the subscription.
+type queueConns struct {
+	addr     string
+	username string
+	password string
+	tlsCfg   config.TLSConfig
+
+	// producer sends the messages. It is connected when the queue is made.
+	producer *managedConn
+
+	mu sync.Mutex
+	// consumer receives the messages. It is connected when the consumer starts.
+	consumer *managedConn
+	// starting is true while the consumer connection is dialed. The dial runs
+	// without mu, so that Close does not wait for it.
+	starting bool
+	closed   bool
+}
+
+func newQueueConns(addr, username, password string, tlsCfg config.TLSConfig) (*queueConns, error) {
+	producer, err := newManagedConn(addr, username, password, tlsCfg)
+	if err != nil {
+		return nil, err
+	}
+	return &queueConns{addr: addr, username: username, password: password, tlsCfg: tlsCfg, producer: producer}, nil
+}
+
+// openConsumer connects the consumer connection of the queue. It dials without
+// holding mu, so a Close during the dial returns at once. The dial then ends
+// with an error, and its connection is closed.
+func (qc *queueConns) openConsumer() (*managedConn, error) {
+	qc.mu.Lock()
+	switch {
+	case qc.closed:
+		qc.mu.Unlock()
+		return nil, errors.New("activemq: the queue is closed")
+	case qc.consumer != nil || qc.starting:
+		qc.mu.Unlock()
+		return nil, errors.New("activemq: the consumer is already started")
+	}
+	qc.starting = true
+	qc.mu.Unlock()
+
+	mc, err := newManagedConn(qc.addr, qc.username, qc.password, qc.tlsCfg)
+
+	qc.mu.Lock()
+	qc.starting = false
+	if err == nil && qc.closed {
+		err = errors.New("activemq: the queue was closed while the consumer connected")
+		qc.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), retireTimeout)
+		defer cancel()
+		_ = mc.closeWithin(ctx)
+		return nil, err
+	}
+	if err == nil {
+		qc.consumer = mc
+	}
+	qc.mu.Unlock()
+	return mc, err
+}
+
+// releaseConsumer closes a consumer connection that could not subscribe, so
+// that the consumer can start again.
+func (qc *queueConns) releaseConsumer(mc *managedConn) {
+	qc.mu.Lock()
+	if qc.consumer == mc {
+		qc.consumer = nil
+	}
+	qc.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), retireTimeout)
+	defer cancel()
+	_ = mc.closeWithin(ctx)
+}
+
+// close stops the consumer and disconnects both connections inside ctx. The
+// two connections close at the same time, so that a connection that overruns
+// the deadline does not delay the other one. Safe to call more than once.
+func (qc *queueConns) close(ctx context.Context) error {
+	qc.mu.Lock()
+	qc.closed = true
+	consumer := qc.consumer
+	qc.mu.Unlock()
+
+	consumerErr := make(chan error, 1)
+	go func() {
+		if consumer == nil {
+			consumerErr <- nil
+			return
+		}
+		consumerErr <- consumer.closeWithin(ctx)
+	}()
+	producerErr := qc.producer.closeWithin(ctx)
+	return errors.Join(<-consumerErr, producerErr)
+}
+
+// -----------------------------------------------------------------------
 // ProfileQueue
 // -----------------------------------------------------------------------
 
 // ProfileQueue is the ActiveMQ-backed ProfileUnificationQueue.
 type ProfileQueue struct {
-	mc          *managedConn
+	*queueConns
 	destination string
 }
 
 // NewProfileQueue connects to the broker and returns a ProfileQueue that sends to the destination.
 func NewProfileQueue(addr, username, password, destination string, tlsCfg config.TLSConfig) (*ProfileQueue, error) {
-	mc, err := newManagedConn(addr, username, password, tlsCfg)
+	conns, err := newQueueConns(addr, username, password, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("activemq: failed to connect for profile queue: %w", err)
 	}
-	return &ProfileQueue{mc: mc, destination: destination}, nil
+	return &ProfileQueue{queueConns: conns, destination: destination}, nil
 }
 
 // Enqueue marshals the profile to JSON and sends it to ActiveMQ.
 //
-// Retry policy: if the initial send fails (typically a dead connection),
-// Enqueue reconnects once and retries a single time. This is intentionally
+// Retry policy: if the initial send fails on a dead connection, Enqueue
+// reconnects once and retries a single time. A send timeout is different: the
+// broker is busy (for example under producer flow control), so the connection
+// is kept, and Enqueue returns the error. A reconnect would not make the broker
+// faster, and the close of the old connection could discard sends that are
+// still queued in go-stomp. This is intentionally
 // limited compared to the unlimited-retry loop in Start, because Enqueue is
 // called in the request path where blocking indefinitely is unacceptable.
 // Callers that need stronger delivery guarantees should persist the item and
@@ -406,17 +602,20 @@ func (q *ProfileQueue) Enqueue(profile profileModel.Profile) error {
 		return fmt.Errorf("activemq: failed to marshal profile %s: %w", profile.ProfileID, err)
 	}
 
-	if err := q.mc.send(q.destination, data); err != nil {
+	if err := q.producer.send(q.destination, data); err != nil {
+		if errors.Is(err, stomp.ErrMsgSendTimeout) {
+			return fmt.Errorf("activemq: the broker did not take profile %s in time: %w", profile.ProfileID, err)
+		}
 		log.GetLogger().Error(fmt.Sprintf(
 			"activemq: send failed for profile %s, will reconnect and retry: %v",
 			profile.ProfileID, err))
 
-		if reconnErr := q.mc.reconnectWithBackoff("profile enqueue", 1); reconnErr != nil {
+		if reconnErr := q.producer.reconnectWithBackoff("profile enqueue", 1); reconnErr != nil {
 			return fmt.Errorf("activemq: send failed for profile %s: %w", profile.ProfileID, reconnErr)
 		}
 
 		// Single retry after reconnect.
-		if retryErr := q.mc.send(q.destination, data); retryErr != nil {
+		if retryErr := q.producer.send(q.destination, data); retryErr != nil {
 			return fmt.Errorf("activemq: retry send failed for profile %s: %w", profile.ProfileID, retryErr)
 		}
 	}
@@ -444,13 +643,18 @@ func (q *ProfileQueue) Enqueue(profile profileModel.Profile) error {
 // reconnecting again.
 func (q *ProfileQueue) Start(handler func(profileModel.Profile) error, workers int) error {
 	workers = max(workers, 1)
+	mc, err := q.openConsumer()
+	if err != nil {
+		return fmt.Errorf("activemq: failed to connect the consumer of profile queue %s: %w", q.destination, err)
+	}
 	subscribe := func() (*stomp.Subscription, uint64, error) {
-		return q.mc.subscribeCurrent(q.destination, stomp.AckClientIndividual,
+		return mc.subscribeCurrent(q.destination, stomp.AckClientIndividual,
 			stomp.SubscribeOpt.Header(prefetchHeader, strconv.Itoa(workers)))
 	}
 
 	sub, subGen, err := subscribe()
 	if err != nil {
+		q.releaseConsumer(mc)
 		return fmt.Errorf("activemq: failed to subscribe to profile queue %s: %w", q.destination, err)
 	}
 
@@ -472,12 +676,12 @@ func (q *ProfileQueue) Start(handler func(profileModel.Profile) error, workers i
 		for {
 			msg, ok := <-sub.C
 			if !ok {
-				if q.mc.isShuttingDown() {
+				if mc.isShuttingDown() {
 					log.GetLogger().Info("activemq: profile queue consumer stopped (shutdown)")
 					return
 				}
 
-				_, currentGen := q.mc.getConnAndGeneration()
+				_, currentGen := mc.getConnAndGeneration()
 
 				// The subscription belongs to an older connection generation that
 				// was intentionally retired. Re-subscribe on the current live
@@ -500,7 +704,7 @@ func (q *ProfileQueue) Start(handler func(profileModel.Profile) error, workers i
 				}
 
 				log.GetLogger().Error("activemq: profile queue subscription channel closed, reconnecting…")
-				if err := q.mc.reconnectWithBackoff("profile consumer", 0); err != nil {
+				if err := mc.reconnectWithBackoff("profile consumer", 0); err != nil {
 					log.GetLogger().Info(fmt.Sprintf(
 						"activemq: profile queue consumer exiting: %v", err,
 					))
@@ -528,7 +732,7 @@ func (q *ProfileQueue) Start(handler func(profileModel.Profile) error, workers i
 
 			select {
 			case deliveries <- msg:
-			case <-q.mc.done:
+			case <-mc.done:
 				// Left unacknowledged, so the broker delivers it again.
 				log.GetLogger().Info("activemq: profile queue consumer stopped (shutdown)")
 				return
@@ -584,7 +788,7 @@ func (q *ProfileQueue) ack(msg *stomp.Message) {
 // Close signals the consumer goroutine to stop and disconnects from ActiveMQ
 // inside ctx. Safe to call more than once.
 func (q *ProfileQueue) Close(ctx context.Context) error {
-	return q.mc.closeWithin(ctx)
+	return q.close(ctx)
 }
 
 // -----------------------------------------------------------------------
@@ -593,7 +797,7 @@ func (q *ProfileQueue) Close(ctx context.Context) error {
 
 // SchemaSyncQueue is the ActiveMQ-backed SchemaSyncQueue.
 type SchemaSyncQueue struct {
-	mc          *managedConn
+	*queueConns
 	destination string
 }
 
@@ -602,11 +806,11 @@ func NewSchemaSyncQueue(
 	addr, username, password, destination string,
 	tlsCfg config.TLSConfig,
 ) (*SchemaSyncQueue, error) {
-	mc, err := newManagedConn(addr, username, password, tlsCfg)
+	conns, err := newQueueConns(addr, username, password, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("activemq: failed to connect for schema sync queue: %w", err)
 	}
-	return &SchemaSyncQueue{mc: mc, destination: destination}, nil
+	return &SchemaSyncQueue{queueConns: conns, destination: destination}, nil
 }
 
 // Enqueue marshals the schema sync to JSON and sends it to ActiveMQ.
@@ -617,16 +821,20 @@ func (q *SchemaSyncQueue) Enqueue(sync schemaModel.ProfileSchemaSync) error {
 		return fmt.Errorf("activemq: failed to marshal schema sync for tenant %s: %w", sync.OrgHandle, err)
 	}
 
-	if err := q.mc.send(q.destination, data); err != nil {
+	if err := q.producer.send(q.destination, data); err != nil {
+		if errors.Is(err, stomp.ErrMsgSendTimeout) {
+			return fmt.Errorf("activemq: the broker did not take the schema sync for tenant %s in time: %w",
+				sync.OrgHandle, err)
+		}
 		log.GetLogger().Error(fmt.Sprintf(
 			"activemq: send failed for schema sync tenant %s, will reconnect and retry: %v",
 			sync.OrgHandle, err))
 
-		if reconnErr := q.mc.reconnectWithBackoff("schema sync enqueue", 1); reconnErr != nil {
+		if reconnErr := q.producer.reconnectWithBackoff("schema sync enqueue", 1); reconnErr != nil {
 			return fmt.Errorf("activemq: send failed for schema sync tenant %s: %w", sync.OrgHandle, reconnErr)
 		}
 
-		if retryErr := q.mc.send(q.destination, data); retryErr != nil {
+		if retryErr := q.producer.send(q.destination, data); retryErr != nil {
 			return fmt.Errorf("activemq: retry send failed for schema sync tenant %s: %w", sync.OrgHandle, retryErr)
 		}
 	}
@@ -636,8 +844,13 @@ func (q *SchemaSyncQueue) Enqueue(sync schemaModel.ProfileSchemaSync) error {
 // Start subscribes to the destination and launches a consumer goroutine.
 // See ProfileQueue.Start for retry-policy rationale.
 func (q *SchemaSyncQueue) Start(handler func(schemaModel.ProfileSchemaSync)) error {
-	sub, subGen, err := q.mc.subscribeCurrent(q.destination, stomp.AckAuto)
+	mc, err := q.openConsumer()
 	if err != nil {
+		return fmt.Errorf("activemq: failed to connect the consumer of schema sync queue %s: %w", q.destination, err)
+	}
+	sub, subGen, err := mc.subscribeCurrent(q.destination, stomp.AckAuto)
+	if err != nil {
+		q.releaseConsumer(mc)
 		return fmt.Errorf("activemq: failed to subscribe to schema sync queue %s: %w", q.destination, err)
 	}
 
@@ -646,19 +859,19 @@ func (q *SchemaSyncQueue) Start(handler func(schemaModel.ProfileSchemaSync)) err
 		for {
 			msg, ok := <-sub.C
 			if !ok {
-				if q.mc.isShuttingDown() {
+				if mc.isShuttingDown() {
 					log.GetLogger().Info("activemq: schema sync consumer stopped (shutdown)")
 					return
 				}
 
-				_, currentGen := q.mc.getConnAndGeneration()
+				_, currentGen := mc.getConnAndGeneration()
 
 				if subGen != currentGen {
 					log.GetLogger().Info(
 						"activemq: schema sync subscription closed on retired connection, " +
 							"re-subscribing on current connection",
 					)
-					newSub, newGen, err := q.mc.subscribeCurrent(q.destination, stomp.AckAuto)
+					newSub, newGen, err := mc.subscribeCurrent(q.destination, stomp.AckAuto)
 					if err != nil {
 						log.GetLogger().Error(fmt.Sprintf(
 							"activemq: failed to re-subscribe to schema sync queue on current connection: %v", err,
@@ -671,14 +884,14 @@ func (q *SchemaSyncQueue) Start(handler func(schemaModel.ProfileSchemaSync)) err
 				}
 
 				log.GetLogger().Error("activemq: schema sync subscription channel closed, reconnecting…")
-				if err := q.mc.reconnectWithBackoff("schema sync consumer", 0); err != nil {
+				if err := mc.reconnectWithBackoff("schema sync consumer", 0); err != nil {
 					log.GetLogger().Info(fmt.Sprintf(
 						"activemq: schema sync consumer exiting: %v", err,
 					))
 					return
 				}
 
-				newSub, newGen, err := q.mc.subscribeCurrent(q.destination, stomp.AckAuto)
+				newSub, newGen, err := mc.subscribeCurrent(q.destination, stomp.AckAuto)
 				if err != nil {
 					log.GetLogger().Error(fmt.Sprintf(
 						"activemq: failed to re-subscribe to schema sync queue: %v", err,
@@ -714,5 +927,5 @@ func (q *SchemaSyncQueue) Start(handler func(schemaModel.ProfileSchemaSync)) err
 // Close signals the consumer goroutine to stop and disconnects from ActiveMQ
 // inside ctx. Safe to call more than once.
 func (q *SchemaSyncQueue) Close(ctx context.Context) error {
-	return q.mc.closeWithin(ctx)
+	return q.close(ctx)
 }
