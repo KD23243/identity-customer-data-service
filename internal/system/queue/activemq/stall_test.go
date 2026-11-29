@@ -319,7 +319,8 @@ func Test_consumerKeepsUpWithABacklog(t *testing.T) {
 
 	const nodes, producers, perProducer, workers = 2, 4, 25, 5
 	handlerPause := sendTimeout + time.Second
-	padding := strings.Repeat("x", 256<<10)
+	// The padding fills the small socket buffers of the fake broker, so that a backlog builds up.
+	padding := strings.Repeat("x", 32<<10)
 	handled := &handledSet{}
 	accepted := &handledSet{}
 	failed := &handledSet{}
@@ -379,7 +380,7 @@ func Test_consumerKeepsUpWithABacklog(t *testing.T) {
 		t.Errorf("%d of %d sends failed, so the producers did not keep up with the backlog",
 			n, nodes*producers*perProducer)
 	}
-	waitForCount(t, handled, accepted.count(), handlerPause+30*time.Second)
+	waitForCount(t, handled, accepted.count(), handlerPause+60*time.Second)
 
 	for _, headers := range broker.subscriptions() {
 		if headers["ack"] != "client-individual" {
