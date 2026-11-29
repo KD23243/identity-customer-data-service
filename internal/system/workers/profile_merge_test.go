@@ -200,6 +200,39 @@ func TestMergeCancelsThePendingReviewTasksOfBothProfiles(t *testing.T) {
 	require.Equal(t, "PENDING", taskStatus(t, db, "task-unrelated"))
 }
 
+// TestMergeQueuesOnlyTheMasterAfterItCancelsReviewTasks covers the profiles that a merge queues
+// after it cancels review tasks. Only the master is queued: its evaluation finds the other profiles
+// of the cancelled tasks again. A job for each of them would raise the same tasks, which the next
+// merge would cancel and queue again.
+func TestMergeQueuesOnlyTheMasterAfterItCancelsReviewTasks(t *testing.T) {
+	db := candidateWorkerDB(t)
+	candidate := workerProfile(t, db, "candidate", "same-user", `{"email":"a"}`, time.Hour)
+	incoming := workerProfile(t, db, "incoming", "same-user", `{"email":"b"}`, 0)
+	for _, id := range []string{"x", "y", "z"} {
+		workerProfile(t, db, id, "", `{"email":"`+id+`"}`, 0)
+	}
+	reviewTask(t, db, "task-x", "incoming", "x")
+	reviewTask(t, db, "task-y", "y", "candidate")
+	reviewTask(t, db, "task-z", "z", "incoming")
+
+	q := &enqueueRecorder{}
+	profileQueueMu.Lock()
+	activeProfileQueue = q
+	profileQueueMu.Unlock()
+	t.Cleanup(func() {
+		profileQueueMu.Lock()
+		activeProfileQueue = nil
+		profileQueueMu.Unlock()
+	})
+
+	master, err := MergeMatchedProfiles(context.Background(), tenantOrg.ID, candidate, incoming, "test")
+
+	require.NoError(t, err)
+	require.NotNil(t, master)
+	require.Equal(t, "CANCELLED", taskStatus(t, db, "task-x"))
+	require.Equal(t, []string{master.ProfileID}, q.enqueued)
+}
+
 // TestReviewedMergeApprovesItsOwnTask covers the merge of an approved review task. The merge marks
 // that task approved in its transaction, and cancels the other tasks of the two profiles.
 func TestReviewedMergeApprovesItsOwnTask(t *testing.T) {

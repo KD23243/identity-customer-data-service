@@ -451,8 +451,8 @@ func mergeUnificationCandidate(ctx context.Context, orgID string, candidateID st
 //
 // In the same transaction, the merge cancels the pending review tasks that name either profile:
 // each was raised on the data of a profile before the merge changed it. After the commit, the
-// profiles of those tasks are queued to be evaluated again against the merged result, which raises
-// a new task where the match still needs a person.
+// master is queued to be evaluated again, which raises a new task where the match still needs a
+// person.
 func MergeMatchedProfiles(ctx context.Context, orgID string, existingMasterProfile profileModel.Profile,
 	newProfile profileModel.Profile, reason string) (*profileModel.Profile, error) {
 	return mergeProfiles(ctx, orgID, nil, existingMasterProfile, newProfile, reason)
@@ -524,8 +524,12 @@ func mergeProfiles(ctx context.Context, orgID string, approval *ReviewApproval,
 	}
 	// One audit record for each merge attempt, also when it fails before the merge starts.
 	auditMerge(ctx, orgID, existingMasterProfile.ProfileID, newProfile.ProfileID, reason, master, err)
-	if err == nil {
-		RequeueAsMasters(ctx, orgID, withdrawn...)
+	if err == nil && master != nil && len(withdrawn) > 0 {
+		// Only the master is evaluated again. Its evaluation finds the other profiles of the
+		// withdrawn tasks from its side and raises a task again where the match still needs a
+		// person. A job for each of those profiles would raise the same tasks, and with many tasks
+		// for each profile, the next merge would cancel and queue them again without end.
+		RequeueAsMasters(ctx, orgID, master.ProfileID)
 	}
 	return master, err
 }
