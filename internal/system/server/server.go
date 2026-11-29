@@ -279,6 +279,7 @@ func Run(cdsHome string) {
 		{name: "schema sync", stop: workers.StopSchemaSyncWorker},
 		{name: "cookie cleanup", stop: workers.StopCookieCleanupWorker},
 		{name: "temporary profile cleanup", stop: workers.StopTemporaryProfileCleanupWorker},
+		{name: "unification rule index", stop: workers.StopIndexJobs},
 	}
 
 	if err := shutdown(ctx, logger, shutdownServers(server, syncServer), workerList, provider.CloseDB); err != nil {

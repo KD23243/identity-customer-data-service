@@ -222,7 +222,7 @@ func (urh *UnificationRulesHandler) AddUnificationRule(w http.ResponseWriter, r 
 
 	// Trigger reindex if rule is active.
 	if addedRule.IsActive {
-		utils.SafeGo("unification rule index backfill", func() { worker.IndexNewAttribute(ctx, org.ID, *addedRule) })
+		worker.StartIndexBackfill(org.ID, *addedRule)
 	}
 
 	utils.RespondJSON(w, http.StatusCreated, addedRuleResponse, constants.UnificationRuleResource)
@@ -455,13 +455,10 @@ func (urh *UnificationRulesHandler) PatchUnificationRule(w http.ResponseWriter, 
 	// Detect activation / deactivation and trigger reindex.
 	nowActive := newRule.IsActive
 	if !wasActive && nowActive {
-		utils.SafeGo("unification rule index backfill", func() { worker.IndexNewAttribute(ctx, org.ID, *newRule) })
+		worker.StartIndexBackfill(org.ID, *newRule)
 	}
 	if wasActive && !nowActive {
-		utils.SafeGo(
-			"unification rule index removal",
-			func() { worker.RemoveAttributeIndex(ctx, org.ID, newRule.PropertyName) },
-		)
+		worker.StartIndexRemoval(org.ID, newRule.PropertyName)
 	}
 
 	// Either of these changes the shape of the keys the rule writes, so what is already in
@@ -475,10 +472,7 @@ func (urh *UnificationRulesHandler) PatchUnificationRule(w http.ResponseWriter, 
 	keyShapeChanged := oldRule.AttributeType != newRule.AttributeType ||
 		oldRule.UnificationMethod != newRule.UnificationMethod
 	if wasActive && nowActive && keyShapeChanged {
-		utils.SafeGo("unification rule index rebuild", func() {
-			worker.RemoveAttributeIndex(ctx, org.ID, newRule.PropertyName)
-			worker.IndexNewAttribute(ctx, org.ID, *newRule)
-		})
+		worker.StartIndexRebuild(org.ID, *newRule)
 	}
 
 	ruleResponse := toRuleResponse(*newRule)
@@ -534,10 +528,7 @@ func (urh *UnificationRulesHandler) DeleteUnificationRule(w http.ResponseWriter,
 
 	// If the deleted rule was active, trigger cleanup of its blocking keys.
 	if rule != nil && rule.IsActive {
-		utils.SafeGo(
-			"unification rule index removal",
-			func() { worker.RemoveAttributeIndex(ctx, org.ID, rule.PropertyName) },
-		)
+		worker.StartIndexRemoval(org.ID, rule.PropertyName)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
