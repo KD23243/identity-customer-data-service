@@ -1303,7 +1303,7 @@ cds_app_identifier_type() {
 resolve_dlv() {
   local dlv="$REPO_DIR/bin/tools/dlv"
   if [ ! -x "$dlv" ]; then
-    info "installing Delve into $REPO_DIR/bin/tools"
+    info "installing Delve into $REPO_DIR/bin/tools" >&2
     ( cd "$REPO_DIR" && make --no-print-directory dlv ) >&2 || return 1
   fi
   printf '%s\n' "$dlv"
