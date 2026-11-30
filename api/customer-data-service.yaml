@@ -443,7 +443,8 @@ paths:
       tags: [Profile]
       summary: Get the consents of a profile
       description: |
-        <b>Scope required:</b> `profile:view`
+        <b>Scope required:</b> `profile_consent:view`
+        <br>The profile view scope does not authorize this operation.
       operationId: getProfileConsents
       responses:
         '200':
@@ -468,7 +469,8 @@ paths:
       tags: [Profile]
       summary: Update the consents of a profile
       description: |
-        <b>Scope required:</b> `profile:update`
+        <b>Scope required:</b> `profile_consent:update`
+        <br>The profile update scope does not authorize this operation.
       operationId: updateProfileConsents
       requestBody:
         required: true

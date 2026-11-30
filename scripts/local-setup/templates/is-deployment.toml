@@ -106,6 +106,18 @@ name = "internal_cds_profile_delete"
 displayName = "Profile delete"
 description = "Delete profile"
 
+# The consents of a profile have their own scopes: the profile scopes do not
+# authorize the consent routes.
+[[api_resources.scopes]]
+name = "internal_cds_profile_consent_view"
+displayName = "Profile consent view"
+description = "View the consents of a profile"
+
+[[api_resources.scopes]]
+name = "internal_cds_profile_consent_update"
+displayName = "Profile consent update"
+description = "Record the consents of a profile"
+
 [[api_resources]]
 name = "Customer Data Service profile schema attribute management API"
 identifier = "/cds/api/v1/profile-schema"
@@ -286,6 +298,14 @@ description = "Delete profile in the organization"
 name = "internal_org_cds_profile_link"
 displayName = "Profile link"
 description = "Link profile in the organization"
+[[api_resources.scopes]]
+name = "internal_org_cds_profile_consent_view"
+displayName = "Profile consent view"
+description = "View the consents of a profile in the organization"
+[[api_resources.scopes]]
+name = "internal_org_cds_profile_consent_update"
+displayName = "Profile consent update"
+description = "Record the consents of a profile in the organization"
 [[api_resources]]
 name = "Customer Data Service profile schema attribute management API (organization)"
 identifier = "/o/cds/api/v1/profile-schema"
@@ -360,6 +380,9 @@ name = "console:customerData_edit"
 name = "internal_cds_profile_view"
 
 [[api_resource_collections.scopes.read]]
+name = "internal_cds_profile_consent_view"
+
+[[api_resource_collections.scopes.read]]
 name = "internal_cds_profile_schema_view"
 
 [[api_resource_collections.scopes.read]]
@@ -397,6 +420,9 @@ name = "internal_cds_consent_category_create"
 
 [[api_resource_collections.scopes.update]]
 name = "internal_cds_profile_update"
+
+[[api_resource_collections.scopes.update]]
+name = "internal_cds_profile_consent_update"
 
 [[api_resource_collections.scopes.update]]
 name = "internal_cds_profile_schema_update"
@@ -452,6 +478,9 @@ name = "console:org:customerData_edit"
 name = "internal_org_cds_profile_view"
 
 [[api_resource_collections.scopes.read]]
+name = "internal_org_cds_profile_consent_view"
+
+[[api_resource_collections.scopes.read]]
 name = "internal_org_cds_profile_schema_view"
 
 [[api_resource_collections.scopes.read]]
@@ -471,6 +500,9 @@ name = "internal_org_cds_profile_create"
 
 [[api_resource_collections.scopes.update]]
 name = "internal_org_cds_profile_update"
+
+[[api_resource_collections.scopes.update]]
+name = "internal_org_cds_profile_consent_update"
 
 [[api_resource_collections.scopes.update]]
 name = "internal_org_cds_identity_resolution_update"
