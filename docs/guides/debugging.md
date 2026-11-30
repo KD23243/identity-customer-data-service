@@ -13,20 +13,7 @@ and variables then work.
 
 ## Prerequisites
 
-- Go, or Delve. The pack does not include Delve. `--debug <port>` looks for `dlv` on `PATH`, then
-  in `<CDD_HOME>/tools`, then in Go's bin directory. If none has it and Go is installed, it builds
-  the Delve version CDD pins into `<CDD_HOME>/tools`, once, and reuses it afterwards. Go fetches the
-  source through the Go module proxy and checks it against the checksum database. Without Go,
-  install Delve from a package manager, for example `brew install delve` on macOS.
-- To run `dlv` yourself, for example `dlv connect`, it has to be on `PATH`. `go install` puts it in
-  Go's bin directory, `~/go/bin` unless `GOBIN` or `GOPATH` say otherwise, and the Go installer does
-  not add that directory to `PATH`:
-
-  ```bash
-  go install github.com/go-delve/delve/cmd/dlv@v1.27.2
-  export PATH="$(go env GOPATH)/bin:$PATH"    # add this line to ~/.zshrc or ~/.bashrc to keep it
-  ```
-
+- Go. The first start in this mode uses it to set up Delve; see below.
 - The CDD source at the version of the pack, so that the lines match:
   `git checkout v<version>`, for example `v1.0.0-beta`.
 - VS Code with the Go extension (`golang.go`), or GoLand.
@@ -39,7 +26,12 @@ and variables then work.
 bin/start.sh --debug 2345       # bin\start.bat --debug 2345 on Windows
 ```
 
-- The first start may install Delve first, which takes up to a minute.
+- The first time, CDD sets up Delve for you: it prints `Installing Delve for debugging`, builds
+  the Delve version CDD pins with `go install`, and keeps it in `<CDD_HOME>/tools`. This takes up to
+  a minute, and later starts reuse it. Go fetches the source through the Go module proxy and checks
+  it against the checksum database.
+- A Delve that is already installed is used instead: one on `PATH`, or in Go's bin directory
+  (`GOBIN`, or `~/go/bin`), where `go install` puts it.
 - CDD starts at once and does not wait for a debugger.
 - It runs in the foreground, as usual. Ctrl+C stops Delve and CDD together, also while a debugger
   is attached or CDD is paused at a breakpoint. CDD does not go through its graceful shutdown.
@@ -47,6 +39,12 @@ bin/start.sh --debug 2345       # bin\start.bat --debug 2345 on Windows
   exits with an error.
 - `--debug` without a port only sets the log level and does not start Delve. See
   [Logging](logging.md).
+
+If CDD cannot set up Delve, it stops and says why:
+
+- No access to the Go module proxy: set `GOPROXY` to one the network allows, and start again.
+- No Go: install Delve from a package manager, for example `brew install delve` on macOS, and start
+  again.
 
 ## Connect a debugger
 
@@ -78,7 +76,7 @@ bind; the source paths in the pack are those of the build machine.
 ### Delve command line
 
 ```bash
-dlv connect 127.0.0.1:2345      # not on PATH: ~/go/bin/dlv, or <CDD_HOME>/tools/dlv
+<CDD_HOME>/tools/dlv connect 127.0.0.1:2345    # or dlv connect, if CDD used an installed Delve
 ```
 
 ```text
@@ -130,8 +128,8 @@ binds it to `127.0.0.1` only. Use it on a machine you control, not on a producti
 
 | Symptom | Cause and fix |
 |---|---|
-| `Delve, which is not installed, and Go is not installed to build it` | Install Go, or Delve. See [Prerequisites](#prerequisites). |
-| `dlv: command not found` after `go install` | Go's bin directory is not on `PATH`. See [Prerequisites](#prerequisites). `--debug <port>` finds it there anyway. |
+| `Delve, which is not installed, and Go is not installed to build it` | Install Go, or Delve. See [Start CDD for debugging](#start-cdd-for-debugging). |
+| `dlv: command not found` after `go install` | Go's bin directory, `~/go/bin`, is not on `PATH`: `export PATH="$(go env GOPATH)/bin:$PATH"`, and add the line to `~/.zshrc` or `~/.bashrc`. `--debug <port>` finds Delve there anyway. |
 | `could not install Delve` | `go install` failed; Go's output after the message says why, often no access to the Go module proxy. Install Delve yourself, or set `GOPROXY`. |
 | `something is already listening on 127.0.0.1:2345` | Another Delve. Stop it, or pass another port to `--debug`. |
 | A line breakpoint never binds | The source paths do not match. Use **Attach to a CDD pack** for a release pack, or break on a function name. |
