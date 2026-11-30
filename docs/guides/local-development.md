@@ -20,7 +20,7 @@ Server 7.3.0 trusts, so no certificate set up is needed on one host.
 
 Fill in `repository/conf/secrets.env`:
 
-```bash
+```text
 SERVICE_CREDENTIALS_ENCRYPTION_KEY=<openssl rand -base64 32>
 AUTH_SERVER_ADMIN_PASSWORD=<the admin_password you give the Identity Server>
 ```
