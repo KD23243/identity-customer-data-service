@@ -24,12 +24,10 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // debugOption is --debug. Alone it logs at DEBUG level. With a port, as -debug <port> does for the
@@ -117,7 +115,7 @@ func startUnderDelve(flags *flag.FlagSet, cdsHome string, port int) error {
 	}
 
 	stepf("Starting Customer Data Directory under Delve, listening on %s for a debugger", listen)
-	return execDelve(dlv, delveArgs(exe, listen, forwardedStartArgs(flags)))
+	return runDelve(dlv, delveArgs(exe, listen, forwardedStartArgs(flags)), listen)
 }
 
 // resolveDelve finds the Delve to run. The pack does not include it: a dlv on PATH comes first,
@@ -185,21 +183,4 @@ func delveArgs(exe, listen string, startArgs []string) []string {
 	args = append(args, "exec", exe, "--headless", "--listen="+listen, "--api-version=2",
 		"--accept-multiclient", "--continue", "--")
 	return append(args, startArgs...)
-}
-
-// execDelve replaces this process with Delve, so that Ctrl+C and a service manager's signals reach
-// Delve, which stops CDD with it. Windows cannot replace a process, so there it runs Delve and waits;
-// Ctrl+C reaches every process on the console, so this one ignores it and lets Delve stop CDD.
-func execDelve(dlv string, args []string) error {
-	if runtime.GOOS != "windows" {
-		// #nosec G204 -- dlv is resolved from PATH, and the arguments are built here from the start options.
-		return syscall.Exec(dlv, append([]string{dlv}, args...), os.Environ())
-	}
-	cmd := exec.Command(dlv, args...) // #nosec G204 -- as above.
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	signal.Ignore(os.Interrupt)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("delve exited: %w", err)
-	}
-	return nil
 }

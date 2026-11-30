@@ -36,8 +36,10 @@ bin/start.sh --debug 2345       # bin\start.bat --debug 2345 on Windows
 
 - The first start may install Delve first, which takes up to a minute.
 - CDD starts at once and does not wait for a debugger.
-- It runs in the foreground, as usual. Ctrl+C stops Delve and CDD together. CDD does not go through
-  its graceful shutdown.
+- It runs in the foreground, as usual. Ctrl+C stops Delve and CDD together, also while a debugger
+  is attached or CDD is paused at a breakpoint. CDD does not go through its graceful shutdown.
+- If CDD exits on its own, for example on a configuration error, Delve stops too, and `start.sh`
+  exits with an error.
 - `--debug` without a port only sets the log level and does not start Delve. See
   [Logging](logging.md).
 
@@ -130,4 +132,4 @@ binds it to `127.0.0.1` only. Use it on a machine you control, not on a producti
 | A breakpoint binds but is never hit | Check that the request reaches this CDD: the access log, or the `X-Correlation-ID` in the log. |
 | A variable shows as `optimized away` | A release build. See [What to expect from a release build](#what-to-expect-from-a-release-build). |
 | `HTTP/2 stream … was not closed cleanly: INTERNAL_ERROR` after a breakpoint | CDD sends a response within 15 seconds or drops it, and the clock runs while the request is paused. The stepping was real; send the request again. |
-| `Stop reason: exited` | CDD exited under Delve. The lines before it give the reason. |
+| `CDD exited with status <n> under Delve` | CDD stopped on its own, for example on a configuration error, and Delve was stopped with it. The log above gives the reason. |

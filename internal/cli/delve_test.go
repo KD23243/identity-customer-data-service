@@ -19,7 +19,10 @@
 package cli
 
 import (
+	"errors"
 	"net"
+	"net/rpc"
+	"net/rpc/jsonrpc"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -171,5 +174,56 @@ func TestResolveDelveWithoutGoSaysWhatToInstall(t *testing.T) {
 	_, err := resolveDelve(t.TempDir(), 2345)
 	if err == nil || !strings.Contains(err.Error(), "Go is not installed") {
 		t.Fatalf("got %v, want an error naming Go", err)
+	}
+}
+
+// fakeDelve answers RPCServer.State as Delve does, once the program has exited.
+type fakeDelve struct{ exitErr string }
+
+// The reply is a map because net/rpc serves only exported or built-in types.
+func (f *fakeDelve) State(_ map[string]bool, reply *map[string]any) error {
+	if f.exitErr != "" {
+		return errors.New(f.exitErr)
+	}
+	*reply = map[string]any{"State": map[string]any{"exited": false}}
+	return nil
+}
+
+func serveFakeDelve(t *testing.T, f *fakeDelve) string {
+	t.Helper()
+	server := rpc.NewServer()
+	if err := server.RegisterName("RPCServer", f); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go server.ServeCodec(jsonrpc.NewServerCodec(conn))
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func TestProgramExitedReadsDelvesState(t *testing.T) {
+	running := serveFakeDelve(t, &fakeDelve{})
+	if exited, _ := programExited(running); exited {
+		t.Error("a running program was reported as exited")
+	}
+
+	exited := serveFakeDelve(t, &fakeDelve{exitErr: "Process 4242 has exited with status 3"})
+	if got, status := programExited(exited); !got || status != 3 {
+		t.Errorf("got exited=%v status=%d, want exited with status 3", got, status)
+	}
+
+	if got, _ := programExited("127.0.0.1:1"); got {
+		t.Error("an unreachable Delve was reported as an exited program")
 	}
 }
