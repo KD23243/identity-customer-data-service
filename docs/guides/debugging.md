@@ -13,13 +13,18 @@ and variables then work.
 
 ## Prerequisites
 
-- Go, or Delve. The pack does not include Delve. `--debug <port>` uses a `dlv` on `PATH`; failing
-  that, it builds the Delve version CDD pins with `go install` into `<CDD_HOME>/tools`, once, and
-  reuses it afterwards. Go fetches the source through the Go module proxy and checks it against the
-  checksum database. Without Go, install Delve yourself:
+- Go, or Delve. The pack does not include Delve. `--debug <port>` looks for `dlv` on `PATH`, then
+  in `<CDD_HOME>/tools`, then in Go's bin directory. If none has it and Go is installed, it builds
+  the Delve version CDD pins into `<CDD_HOME>/tools`, once, and reuses it afterwards. Go fetches the
+  source through the Go module proxy and checks it against the checksum database. Without Go,
+  install Delve from a package manager, for example `brew install delve` on macOS.
+- To run `dlv` yourself, for example `dlv connect`, it has to be on `PATH`. `go install` puts it in
+  Go's bin directory, `~/go/bin` unless `GOBIN` or `GOPATH` say otherwise, and the Go installer does
+  not add that directory to `PATH`:
 
   ```bash
   go install github.com/go-delve/delve/cmd/dlv@v1.27.2
+  export PATH="$(go env GOPATH)/bin:$PATH"    # add this line to ~/.zshrc or ~/.bashrc to keep it
   ```
 
 - The CDD source at the version of the pack, so that the lines match:
@@ -73,7 +78,7 @@ bind; the source paths in the pack are those of the build machine.
 ### Delve command line
 
 ```bash
-dlv connect 127.0.0.1:2345
+dlv connect 127.0.0.1:2345      # not on PATH: ~/go/bin/dlv, or <CDD_HOME>/tools/dlv
 ```
 
 ```text
@@ -126,6 +131,7 @@ binds it to `127.0.0.1` only. Use it on a machine you control, not on a producti
 | Symptom | Cause and fix |
 |---|---|
 | `Delve, which is not installed, and Go is not installed to build it` | Install Go, or Delve. See [Prerequisites](#prerequisites). |
+| `dlv: command not found` after `go install` | Go's bin directory is not on `PATH`. See [Prerequisites](#prerequisites). `--debug <port>` finds it there anyway. |
 | `could not install Delve` | `go install` failed; Go's output after the message says why, often no access to the Go module proxy. Install Delve yourself, or set `GOPROXY`. |
 | `something is already listening on 127.0.0.1:2345` | Another Delve. Stop it, or pass another port to `--debug`. |
 | A line breakpoint never binds | The source paths do not match. Use **Attach to a CDD pack** for a release pack, or break on a function name. |

@@ -146,8 +146,10 @@ func TestResolveDelveInstallsThePinnedVersionWithGo(t *testing.T) {
 	home := t.TempDir()
 	bin := t.TempDir()
 	record := filepath.Join(t.TempDir(), "go-args")
-	// The stand-in go records its arguments and installs a dlv where GOBIN says.
-	writeTool(t, bin, "go", `echo "$@" > `+record+`
+	// The stand-in go has no dlv in its bin directory, records its install arguments, and installs a
+	// dlv where GOBIN says.
+	writeTool(t, bin, "go", `if [ "$1" = env ]; then printf '\n%s\n' "`+t.TempDir()+`"; exit 0; fi
+echo "$@" > `+record+`
 /bin/mkdir -p "$GOBIN" && printf '#!/bin/sh\n' > "$GOBIN/dlv" && /bin/chmod 700 "$GOBIN/dlv"
 `)
 	t.Setenv("PATH", bin)
@@ -165,6 +167,38 @@ func TestResolveDelveInstallsThePinnedVersionWithGo(t *testing.T) {
 	}
 	if want := "install " + delvePackage + "@" + delveVersion + "\n"; string(args) != want {
 		t.Fatalf("go ran with %q, want %q", args, want)
+	}
+}
+
+func TestResolveDelveUsesTheOneGoInstalled(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		goEnv func(gobin, gopath string) string // what `go env GOBIN GOPATH` prints, as printf input
+		dir   func(gobin, gopath string) string // where `go install` put dlv
+	}{
+		{"GOPATH/bin", func(_, gopath string) string { return `\n` + gopath + `\n` },
+			func(_, gopath string) string { return filepath.Join(gopath, "bin") }},
+		{"GOBIN", func(gobin, gopath string) string { return gobin + `\n` + gopath + `\n` },
+			func(gobin, _ string) string { return gobin }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gobin, gopath, bin := t.TempDir(), t.TempDir(), t.TempDir()
+			dir := tc.dir(gobin, gopath)
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			want := writeTool(t, dir, "dlv", "")
+			// The stand-in go answers `go env` only, and fails an install.
+			writeTool(t, bin, "go", `if [ "$1" = env ]; then printf '`+tc.goEnv(gobin, gopath)+`'; exit 0; fi
+exit 1
+`)
+			t.Setenv("PATH", bin)
+
+			got, err := resolveDelve(t.TempDir(), 2345)
+			if err != nil || got != want {
+				t.Fatalf("got %q, %v, want %q", got, err, want)
+			}
+		})
 	}
 }
 

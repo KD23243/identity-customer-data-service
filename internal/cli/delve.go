@@ -119,7 +119,8 @@ func startUnderDelve(flags *flag.FlagSet, cdsHome string, port int) error {
 }
 
 // resolveDelve finds the Delve to run. The pack does not include it: a dlv on PATH comes first,
-// then the one an earlier start installed into <CDD_HOME>/tools. Failing both, it is built with Go
+// then the one an earlier start installed into <CDD_HOME>/tools, then one in Go's bin directory,
+// where `go install` puts it and which is often not on PATH. Failing all three, it is built with Go
 // when Go is installed, which fetches the source through the Go module proxy and checks it against
 // the checksum database.
 func resolveDelve(cdsHome string, port int) (string, error) {
@@ -134,7 +135,11 @@ func resolveDelve(cdsHome string, port int) (string, error) {
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		return "", fmt.Errorf("--debug %d runs CDD under Delve, which is not installed, and Go is not "+
-			"installed to build it.\nInstall Go, or Delve: go install %s@%s", port, delvePackage, delveVersion)
+			"installed to build it.\nInstall Go, or install Delve so that dlv is on PATH, for example "+
+			"with brew install delve on macOS", port)
+	}
+	if dlv := goInstalledDelve(goTool); dlv != "" {
+		return dlv, nil
 	}
 
 	stepf("Installing Delve for debugging")
@@ -150,6 +155,35 @@ func resolveDelve(cdsHome string, port int) (string, error) {
 		return "", fmt.Errorf("go install reported success, but %s is missing: %w", installed, err)
 	}
 	return installed, nil
+}
+
+// goInstalledDelve returns the dlv in the directory `go install` writes to, GOBIN or else the bin
+// directory of the first GOPATH entry, or "" when there is none.
+func goInstalledDelve(goTool string) string {
+	// #nosec G204 -- go is resolved from PATH, and the arguments are fixed.
+	out, err := exec.Command(goTool, "env", "GOBIN", "GOPATH").Output()
+	if err != nil {
+		return ""
+	}
+	// One line per variable, in order; an unset GOBIN is an empty first line, so only the end is trimmed.
+	lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
+	dir := ""
+	if len(lines) > 0 {
+		dir = strings.TrimSpace(lines[0])
+	}
+	if dir == "" && len(lines) > 1 {
+		if first := filepath.SplitList(strings.TrimSpace(lines[1])); len(first) > 0 && first[0] != "" {
+			dir = filepath.Join(first[0], "bin")
+		}
+	}
+	if dir == "" {
+		return ""
+	}
+	dlv := filepath.Join(dir, executableName("dlv"))
+	if _, err := os.Stat(dlv); err != nil {
+		return ""
+	}
+	return dlv
 }
 
 // executableName adds the extension Windows needs.
