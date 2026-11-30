@@ -386,7 +386,7 @@ func TestAddUserWithACookieThatGivesNoProfileCreatesTheirOwn(t *testing.T) {
 		"an unknown cookie": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
 			return "unknown-cookie", nil
 		},
-		"an active cookie whose profile is gone": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
+		"the cookie's profile is gone": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
 			master := env.createProfile(t, "Colombo")
 			childID := "child-of-" + master.ProfileID
 			now := time.Now().UTC()
