@@ -128,6 +128,10 @@ auth_server:
       - "internal_cds_profile_delete"
     profile:link:
       - "internal_cds_profile_link"
+    profile_consent:view:
+      - "internal_cds_profile_consent_view"
+    profile_consent:update:
+      - "internal_cds_profile_consent_update"
 
     unification_rules:view:
       - "internal_cds_unification_rule_view"
@@ -187,6 +191,10 @@ auth_server:
       - "internal_org_cds_profile_delete"
     org:profile:link:
       - "internal_org_cds_profile_link"
+    org:profile_consent:view:
+      - "internal_org_cds_profile_consent_view"
+    org:profile_consent:update:
+      - "internal_org_cds_profile_consent_update"
 
     org:unification_rules:view:
       - "internal_org_cds_unification_rule_view"

@@ -1337,7 +1337,7 @@ func (ph *ProfileHandler) GetProfileConsents(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	err := security.AuthnAndAuthz(r, "profile:view")
+	err := security.AuthnAndAuthz(r, "profile_consent:view")
 	if err != nil {
 		utils.HandleError(w, err)
 		return
@@ -1384,7 +1384,7 @@ func (ph *ProfileHandler) UpdateProfileConsents(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	err := security.AuthnAndAuthz(r, "profile:update")
+	err := security.AuthnAndAuthz(r, "profile_consent:update")
 	if err != nil {
 		utils.HandleError(w, err)
 		return

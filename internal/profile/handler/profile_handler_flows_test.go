@@ -32,6 +32,7 @@ import (
 	consentModel "github.com/wso2/identity-customer-data-service/internal/consent/model"
 	consentStore "github.com/wso2/identity-customer-data-service/internal/consent/store"
 	"github.com/wso2/identity-customer-data-service/internal/profile/model"
+	"github.com/wso2/identity-customer-data-service/internal/system/config"
 	"github.com/wso2/identity-customer-data-service/internal/system/constants"
 )
 
@@ -131,6 +132,42 @@ func TestProfileConsentsOverHTTP(t *testing.T) {
 	require.Len(t, records, 1)
 	assert.Equal(t, category, records[0].CategoryIdentifier)
 	assert.True(t, records[0].IsConsented)
+}
+
+// TestProfileConsentsNeedTheConsentScopes checks that the consent routes do not accept the profile
+// scopes. An application that may view and update profiles must not record or read consents.
+func TestProfileConsentsNeedTheConsentScopes(t *testing.T) {
+	env := newProfileHandlerEnv(t)
+	created := env.createProfile(t, "Colombo")
+	category := env.addCategory(t)
+	ids := profileIDOf(created.ProfileID)
+	body := `[{"category_identifier":"` + category + `","is_consented":true}]`
+
+	requiredScopes := config.GetCDSRuntime().Config.AuthServer.RequiredScopes
+	tokenScopes := requiredScopes["profile_consent:update"]
+	requiredScopes["profile_consent:view"] = []string{"internal_cds_profile_consent_view"}
+	requiredScopes["profile_consent:update"] = []string{"internal_cds_profile_consent_update"}
+
+	profile := env.call(t, env.h.GetProfile, http.MethodGet, env.auth.ValidToken, "", "", ids)
+	require.Equal(t, http.StatusOK, profile.Code, "the token has the profile scopes")
+	updateWithProfileScopes := env.call(t, env.h.UpdateProfileConsents, http.MethodPut, env.auth.ValidToken, "",
+		body, ids)
+	assert.Equal(t, http.StatusForbidden, updateWithProfileScopes.Code)
+	getWithProfileScopes := env.call(t, env.h.GetProfileConsents, http.MethodGet, env.auth.ValidToken, "", "", ids)
+	assert.Equal(t, http.StatusForbidden, getWithProfileScopes.Code)
+	records, err := env.svc.GetProfileConsents(env.ctx, created.ProfileID, env.orgID)
+	require.NoError(t, err)
+	assert.Empty(t, records, "a refused update records no consent")
+
+	requiredScopes["profile_consent:update"] = tokenScopes
+	update := env.call(t, env.h.UpdateProfileConsents, http.MethodPut, env.auth.ValidToken, "", body, ids)
+	assert.Equal(t, http.StatusOK, update.Code, update.Body.String())
+	getWithUpdateScope := env.call(t, env.h.GetProfileConsents, http.MethodGet, env.auth.ValidToken, "", "", ids)
+	assert.Equal(t, http.StatusForbidden, getWithUpdateScope.Code, "the update scope does not read consents")
+
+	requiredScopes["profile_consent:view"] = tokenScopes
+	get := env.call(t, env.h.GetProfileConsents, http.MethodGet, env.auth.ValidToken, "", "", ids)
+	assert.Equal(t, http.StatusOK, get.Code, get.Body.String())
 }
 
 func TestProfileConsentRefusalsOverHTTP(t *testing.T) {

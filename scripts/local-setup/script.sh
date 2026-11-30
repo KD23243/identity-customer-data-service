@@ -985,6 +985,7 @@ stop_is() {
 # 9. Provisioning the Identity Server over its management APIs
 # --------------------------------------------------------------------------- #
 CDS_SCOPES="internal_cds_profile_view internal_cds_profile_create internal_cds_profile_update internal_cds_profile_delete
+internal_cds_profile_consent_view internal_cds_profile_consent_update
 internal_cds_profile_schema_view internal_cds_profile_schema_create internal_cds_profile_schema_update internal_cds_profile_schema_delete internal_cds_profile_schema_share
 internal_cds_unification_rule_view internal_cds_unification_rule_create internal_cds_unification_rule_update internal_cds_unification_rule_delete internal_cds_unification_rule_share
 internal_cds_admin_config_view internal_cds_admin_config_update
@@ -1063,7 +1064,7 @@ assert_api_resources() {
   [ -z "$missing" ] || die "IS did not register the CDS API resource(s):$missing
 The [[api_resources]] entries in $IS_HOME/repository/conf/deployment.toml were not picked up.
 Re-run with --clean to start the pack from a fresh database."
-  ok "all 6 CDS API resources registered"
+  ok "all CDS API resources registered"
 }
 
 provision_cds_profile_claim() {
@@ -1162,7 +1163,7 @@ provision_is() {
     [ -n "$scopes" ] || die "no scopes found on API resource $ident"
     authorize_api "$cli_id" "$ident" $scopes || die "failed to authorize $ident"
   done
-  ok "'$CLIENT_APP_NAME' authorized for all 6 CDS API resources, audience '$AUDIENCE'"
+  ok "'$CLIENT_APP_NAME' authorized for all CDS API resources, audience '$AUDIENCE'"
 
   CLIENT_ID="$(oidc_config "$cli_id" | jq -r '.clientId // empty')"
   CLIENT_SECRET="$(oidc_config "$cli_id" | jq -r '.clientSecret // empty')"
