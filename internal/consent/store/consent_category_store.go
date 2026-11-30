@@ -202,7 +202,7 @@ func GetAllConsentCategories(ctx context.Context, orgID string) ([]model.Consent
 		}
 	}
 
-	logger.Info(fmt.Sprintf("Successfully fetched %d consent categories", len(categories)))
+	logger.Debug(fmt.Sprintf("Successfully fetched %d consent categories", len(categories)))
 	return categories, nil
 }
 

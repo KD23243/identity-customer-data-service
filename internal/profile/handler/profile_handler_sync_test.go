@@ -375,6 +375,121 @@ func TestAddUserWithTheCookieOfTheirOwnProfileUpdatesIt(t *testing.T) {
 	assert.Equal(t, "a@b.c", got.IdentityAttributes["email"])
 }
 
+// A cookie that cannot give the new user a profile does not leave the user without one: the user gets a
+// profile of their own at the event that created them, as for a cookie of another user's profile.
+func TestAddUserWithACookieThatGivesNoProfileCreatesTheirOwn(t *testing.T) {
+	for name, cookieOf := range map[string]func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse){
+		"an inactive cookie": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
+			anonymous := env.createProfile(t, "Colombo")
+			return env.createCookie(t, anonymous.ProfileID, false), anonymous
+		},
+		"an unknown cookie": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
+			return "unknown-cookie", nil
+		},
+		"the cookie's profile is gone": func(t *testing.T, env *profileHandlerEnv) (string, *model.ProfileResponse) {
+			master := env.createProfile(t, "Colombo")
+			childID := "child-of-" + master.ProfileID
+			now := time.Now().UTC()
+			require.NoError(t, profileStore.InsertProfile(env.ctx, env.orgID, model.Profile{
+				ProfileID: childID,
+				OrgID:     env.orgID,
+				CreatedAt: now,
+				UpdatedAt: now,
+				ProfileStatus: &model.ProfileStatus{
+					ReferenceProfileID: master.ProfileID,
+					ReferenceReason:    "email",
+				},
+			}))
+			cookieID := env.createCookie(t, childID, true)
+			env.deleteProfileRow(t, master.ProfileID)
+
+			gone, err := env.svc.GetProfile(env.ctx, childID, env.orgID)
+			require.NoError(t, err)
+			require.Nil(t, gone, "the profile of the cookie is gone")
+			require.True(t, env.cookieActive(t, cookieID), "the cookie is still active")
+			return cookieID, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newSyncEnv(t)
+			cookieID, anonymous := cookieOf(t, env)
+			before, _, err := env.svc.GetAllProfilesCursor(env.ctx, env.orgID, 10, nil)
+			require.NoError(t, err)
+			event := env.event(constants.AddUserEvent, "u-1", map[string]interface{}{
+				"profileCookie": cookieID,
+				"claims":        map[string]interface{}{"http://wso2.org/claims/email": "a@b.c"},
+			})
+
+			recorder := env.sync(t, adminAuthorization(), event)
+
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			created := env.findUser(t, "u-1")
+			require.NotNil(t, created, "the new user gets a profile of their own")
+			assert.Equal(t, "a@b.c", created.IdentityAttributes["email"])
+			assert.Nil(t, created.Traits["city"], "no data of the profile of the cookie")
+			if anonymous != nil {
+				assert.NotEqual(t, anonymous.ProfileID, created.ProfileID)
+				kept, err := env.svc.GetProfile(env.ctx, anonymous.ProfileID, env.orgID)
+				require.NoError(t, err)
+				assert.Empty(t, kept.UserID, "the profile of the inactive cookie stays anonymous")
+				assert.Equal(t, "Colombo", kept.Traits["city"])
+			}
+
+			// The identity server sends the event again: still one profile for the user.
+			again := env.sync(t, adminAuthorization(), event)
+			require.Equal(t, http.StatusOK, again.Code, again.Body.String())
+			assert.Equal(t, created.ProfileID, env.findUser(t, "u-1").ProfileID)
+			page, _, err := env.svc.GetAllProfilesCursor(env.ctx, env.orgID, 10, nil)
+			require.NoError(t, err)
+			assert.Len(t, page, len(before)+1, "one profile is added, for the user")
+		})
+	}
+}
+
+// deleteProfileRow removes only the row of a profile, and leaves the rows that refer to it, as when the profile is
+// deleted while another request still holds what it read.
+func (e *profileHandlerEnv) deleteProfileRow(t *testing.T, profileID string) {
+	t.Helper()
+	conn, err := e.db.Conn(e.ctx)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	_, err = conn.ExecContext(e.ctx, `PRAGMA foreign_keys = OFF`)
+	require.NoError(t, err)
+	defer func() { _, _ = conn.ExecContext(e.ctx, `PRAGMA foreign_keys = ON`) }()
+	_, err = conn.ExecContext(e.ctx, `DELETE FROM profiles WHERE profile_id = ?`, profileID)
+	require.NoError(t, err)
+}
+
+// When the profile of the user cannot be created, for example from a claim the schema refuses, the event fails
+// rather than leave the user without a profile unnoticed.
+func TestAddUserWithAnUnknownCookieFailsWhenTheProfileCannotBeCreated(t *testing.T) {
+	env := newSyncEnv(t)
+
+	recorder := env.sync(t, adminAuthorization(), env.event(constants.AddUserEvent, "u-1", map[string]interface{}{
+		"profileCookie": "unknown-cookie",
+		"claims":        map[string]interface{}{"http://wso2.org/claims/email": 12345},
+	}))
+
+	assert.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+	assert.Nil(t, env.findUser(t, "u-1"))
+}
+
+// A failure to read the cookie is not a cookie that does not exist: the event fails with a server error, so the
+// identity server sends it again, and no profile is created that the cookie could have given.
+func TestAddUserFailsWhenTheCookieCannotBeRead(t *testing.T) {
+	env := newSyncEnv(t)
+	anonymous := env.createProfile(t, "Colombo")
+	cookieID := env.createCookie(t, anonymous.ProfileID, true)
+	_, err := env.db.Exec(`DROP TABLE profile_cookies`)
+	require.NoError(t, err)
+
+	recorder := env.sync(t, adminAuthorization(), env.event(constants.AddUserEvent, "u-1",
+		map[string]interface{}{"profileCookie": cookieID}))
+
+	assert.GreaterOrEqual(t, recorder.Code, http.StatusInternalServerError, recorder.Body.String())
+	assert.Nil(t, env.findUser(t, "u-1"), "no profile is created while the cookie cannot be read")
+}
+
 func TestAuthenticationSuccessDoesNotTakeTheProfileOfAnotherUser(t *testing.T) {
 	env := newSyncEnv(t)
 	owned := env.createUserProfile(t, "u-owner", "Colombo")
