@@ -112,8 +112,7 @@ of each call to CDD. Search the CDD log for that ID to find the server side of t
 ## What to expect from a release build
 
 The pack's binary is optimized. Breakpoints and the stack work, but some variables show as
-`optimized away`, and stepping can jump between lines or skip inlined functions. `--debug` with a
-port says so when it starts.
+`optimized away`, and stepping can jump between lines or skip inlined functions.
 
 ## Security
 
@@ -125,7 +124,7 @@ binds it to `127.0.0.1` only. Use it on a machine you control, not on a producti
 | Symptom | Cause and fix |
 |---|---|
 | `Delve, which is not installed, and Go is not installed to build it` | Install Go, or Delve. See [Prerequisites](#prerequisites). |
-| `could not install Delve` | `go install` failed; the output above it says why, often no access to the Go module proxy. Install Delve yourself, or set `GOPROXY`. |
+| `could not install Delve` | `go install` failed; Go's output after the message says why, often no access to the Go module proxy. Install Delve yourself, or set `GOPROXY`. |
 | `something is already listening on 127.0.0.1:2345` | Another Delve. Stop it, or pass another port to `--debug`. |
 | A line breakpoint never binds | The source paths do not match. Use **Attach to a CDD pack** for a release pack, or break on a function name. |
 | A breakpoint binds but is never hit | Check that the request reaches this CDD: the access log, or the `X-Correlation-ID` in the log. |

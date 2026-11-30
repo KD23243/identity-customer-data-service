@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -115,8 +116,7 @@ func startUnderDelve(flags *flag.FlagSet, cdsHome string, port int) error {
 		return fmt.Errorf("could not locate the cdd executable for Delve to run: %w", err)
 	}
 
-	stepf("Starting CDD under Delve, listening on %s for a debugger", listen)
-	infof("This is a release build: some variables show as optimized away. Ctrl+C stops Delve and CDD.")
+	stepf("Starting Customer Data Directory under Delve, listening on %s for a debugger", listen)
 	return execDelve(dlv, delveArgs(exe, listen, forwardedStartArgs(flags)))
 }
 
@@ -139,13 +139,14 @@ func resolveDelve(cdsHome string, port int) (string, error) {
 			"installed to build it.\nInstall Go, or Delve: go install %s@%s", port, delvePackage, delveVersion)
 	}
 
-	stepf("Installing Delve %s into %s, once", delveVersion, tools)
+	stepf("Installing Delve for debugging")
 	// #nosec G204 -- go is resolved from PATH, and the arguments are fixed.
 	cmd := exec.Command(goTool, "install", delvePackage+"@"+delveVersion)
 	cmd.Env = append(os.Environ(), "GOBIN="+tools)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("could not install Delve with %s: %w", goTool, err)
+	// Go's own output is shown only when the install fails.
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("could not install Delve %s into %s with %s: %w\n%s",
+			delveVersion, tools, goTool, err, strings.TrimSpace(string(out)))
 	}
 	if _, err := os.Stat(installed); err != nil {
 		return "", fmt.Errorf("go install reported success, but %s is missing: %w", installed, err)
