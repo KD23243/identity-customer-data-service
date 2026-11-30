@@ -117,6 +117,7 @@ endpoints refuse requests.
 ```bash
 bin/start.sh            # or bin/cdd start
 bin/start.sh --debug    # logging at DEBUG
+bin/start.sh --debug 2345       # also under Delve, for a debugger on port 2345; see the debugging guide
 ```
 
 CDD runs in the foreground and logs to standard output. Ctrl+C stops it.

@@ -64,9 +64,6 @@ CDS_LISTEN_HOST="127.0.0.1"
 CDS_HOST="localhost"
 CDS_PORT="8900"
 CDS_LOG_LEVEL="DEBUG"
-# Run CDS under Delve. Not recorded by `up`: each start asks for it again.
-DEBUG="0"
-DEBUG_PORT="2345"
 # Basic-auth credentials for the IS -> CDS sync endpoints; both sides must
 # match. The password is generated per work directory - see resolve_secrets.
 CDS_SYNC_USER="admin"
@@ -144,8 +141,6 @@ Options:
   --cds-host HOST              hostname the Console uses for CDS (default: localhost)
   --cds-port PORT              CDS HTTPS port (default: 8900)
   --cds-log-level LEVEL        CDS log level (default: DEBUG)
-  --debug                      (up, start, restart) run CDS under Delve for a debugger to attach
-  --debug-port PORT            port Delve listens on, on 127.0.0.1 (default: 2345)
   --sync-user USER             IS<->CDS sync Basic-auth user (default: admin)
   --sync-pass PASS             IS<->CDS sync Basic-auth password (default: generated)
   --pg-image IMAGE             Postgres docker image (default: postgres:16)
@@ -264,8 +259,6 @@ while [ $# -gt 0 ]; do
     --cds-host) need_val "$@"; CDS_HOST="$2"; shift 2 ;;
     --cds-port) need_val "$@"; CDS_PORT="$2"; shift 2 ;;
     --cds-log-level) need_val "$@"; CDS_LOG_LEVEL="$2"; shift 2 ;;
-    --debug) DEBUG="1"; shift ;;
-    --debug-port) need_val "$@"; DEBUG_PORT="$2"; shift 2 ;;
     --sync-user) need_val "$@"; CDS_SYNC_USER="$2"; shift 2 ;;
     --sync-pass) need_val "$@"; CDS_SYNC_PASS="$2"; shift 2 ;;
     --pg-image) need_val "$@"; PG_IMAGE="$2"; shift 2 ;;
@@ -432,7 +425,7 @@ ensure_port_free() {
 
 # wait_http URL TIMEOUT_SECONDS LABEL [EXPECTED_CODE]
 wait_http() {
-  local url="$1" timeout="$2" label="$3" expect="${4:-200}" gave_up="${5:-}"
+  local url="$1" timeout="$2" label="$3" expect="${4:-200}"
   local waited=0 code
   printf '    waiting for %s ' "$label"
   while [ "$waited" -lt "$timeout" ]; do
@@ -440,11 +433,6 @@ wait_http() {
     if [ "$code" = "$expect" ]; then
       printf ' %sup%s (%ss)\n' "${C_GREEN}" "${C_RESET}" "$waited"
       return 0
-    fi
-    # The optional fifth argument names a check that ends the wait early.
-    if [ -n "$gave_up" ] && "$gave_up"; then
-      printf ' %sstopped%s\n' "${C_RED}" "${C_RESET}"
-      return 1
     fi
     printf '.'
     sleep 3
@@ -534,7 +522,6 @@ preflight() {
 
   if [ "$SKIP_CDS" != "1" ] && ! is_running "$RUN_DIR/cds.pid"; then
     ensure_port_free "$CDS_PORT" "CDS"
-    [ "$DEBUG" != "1" ] || ensure_port_free "$DEBUG_PORT" "Delve"
   fi
   if [ "$SKIP_IS" != "1" ] && ! is_running "$RUN_DIR/is.pid"; then
     ensure_port_free "$IS_PORT" "IS HTTPS"
@@ -1299,53 +1286,16 @@ cds_app_identifier_type() {
 # --------------------------------------------------------------------------- #
 # 11. Start / stop CDS
 # --------------------------------------------------------------------------- #
-# The Delve the Makefile pins, installed into bin/tools on first use.
-resolve_dlv() {
-  local dlv="$REPO_DIR/bin/tools/dlv"
-  if [ ! -x "$dlv" ]; then
-    info "installing Delve into $REPO_DIR/bin/tools" >&2
-    ( cd "$REPO_DIR" && make --no-print-directory dlv ) >&2 || return 1
-  fi
-  printf '%s\n' "$dlv"
-}
-
-# Whether Delve reports, since start_cds launched it, that CDS has exited.
-# Delve itself keeps running, so the process check alone cannot tell.
-cds_exited_under_delve() {
-  tail -c +"$((log_offset + 1))" "$LOG_DIR/cds.log" 2>/dev/null | grep -q '^Stop reason: exited'
-}
-
 start_cds() {
-  local runner run_dir ready_timeout=60 gave_up="" log_offset=0 tail_out
-  if [ "$DEBUG" = "1" ]; then
-    step "Starting CDS under Delve"
-  else
-    step "Starting CDS"
-  fi
+  step "Starting CDS"
   if is_running "$RUN_DIR/cds.pid"; then
     info "stopping the running instance first"
     stop_cds
   fi
   mkdir -p "$CDS_HOME/repository/database"
-  # CDS runs in the work directory: it globs <cwd>/config/*.env for environment
+  # Run from the work directory: CDS globs <cwd>/config/*.env for environment
   # files, and nothing in the repository should be picked up.
-  runner=("$BIN_DIR/cds")
-  run_dir="$WORK_DIR"
-  if [ "$DEBUG" = "1" ]; then
-    local dlv
-    dlv="$(resolve_dlv)" || die "could not install Delve"
-    # Delve builds CDS from the repository without optimizations, so it runs from
-    # there, and --wd still gives CDS the work directory. Stopping Delve stops CDS.
-    runner=("$dlv" debug ./cmd/server --output "$BIN_DIR/cds-debug" --wd "$WORK_DIR"
-            --headless --listen="127.0.0.1:$DEBUG_PORT" --api-version=2
-            --accept-multiclient --continue)
-    run_dir="$REPO_DIR"
-    # The build happens before CDS starts.
-    ready_timeout=240
-    gave_up="cds_exited_under_delve"
-    [ ! -f "$LOG_DIR/cds.log" ] || log_offset="$(wc -c < "$LOG_DIR/cds.log" | tr -d ' ')"
-  fi
-  cd "$run_dir"
+  cd "$WORK_DIR"
   # CDS expands ${...} in its configuration from the environment at load time,
   # which is what keeps the secrets out of deployment.yaml.
   CDS_HOME="$CDS_HOME" \
@@ -1360,24 +1310,19 @@ start_cds() {
   AUTH_SERVER_ADMIN_PASSWORD="$CDS_SYNC_PASS" \
   PG_HOST="$PG_HOST" PG_PORT="$PG_PORT" PG_USER="$PG_USER" PG_DB="$PG_DB" \
   DB_PASSWORD="$PG_PASS" \
-    nohup "${runner[@]}" >>"$LOG_DIR/cds.log" 2>&1 </dev/null &
+    nohup "$BIN_DIR/cds" >>"$LOG_DIR/cds.log" 2>&1 </dev/null &
   echo $! > "$RUN_DIR/cds.pid"
   cd "$REPO_DIR"
   sleep 1
   is_running "$RUN_DIR/cds.pid" || die "CDS exited immediately. Tail:
 $(tail -20 "$LOG_DIR/cds.log")"
-  if ! wait_http "$CDS_URL_LOCAL/cds/api/v1/health" "$ready_timeout" "CDS" 200 "$gave_up"; then
-    tail_out="$(tail -20 "$LOG_DIR/cds.log")"
-    # Delve outlives CDS, so stop it rather than leave it holding its port.
-    [ "$DEBUG" != "1" ] || stop_cds
-    die "CDS did not become healthy. Tail:
-$tail_out"
-  fi
+  wait_http "$CDS_URL_LOCAL/cds/api/v1/health" 60 "CDS" \
+    || die "CDS did not become healthy. Tail:
+$(tail -20 "$LOG_DIR/cds.log")"
   wait_http "$CDS_URL_LOCAL/cds/api/v1/ready" 60 "CDS database" \
     || die "CDS is up but its database is not ready. Tail:
 $(tail -20 "$LOG_DIR/cds.log")"
   ok "CDS listening on $CDS_URL_LOCAL (pid $(read_pid "$RUN_DIR/cds.pid"))"
-  [ "$DEBUG" != "1" ] || ok "Delve listening on 127.0.0.1:$DEBUG_PORT for a debugger to attach"
 }
 
 stop_cds() {
@@ -1579,9 +1524,7 @@ test_is_to_cds_sync() {
 # 14. Summary
 # --------------------------------------------------------------------------- #
 print_summary() {
-  local db_desc wd_opt="" debug_line=""
-  [ "$DEBUG" != "1" ] || debug_line="
-  Debugger         Delve on 127.0.0.1:$DEBUG_PORT"
+  local db_desc wd_opt=""
   [ "$WORK_DIR" = "$REPO_DIR/.local-dev" ] || wd_opt=" --work-dir '$WORK_DIR'"
   if [ "$DB" = "sqlite" ]; then
     db_desc="SQLite at $CDS_HOME/repository/database/cds.db"
@@ -1593,7 +1536,7 @@ print_summary() {
   Console          $IS_BASE/console
   My Account       $IS_BASE/myaccount
   CDS              $CDS_BASE   (listening on $CDS_URL_LOCAL)
-  CDS database     $db_desc$debug_line
+  CDS database     $db_desc
 
   Logs             $LOG_DIR/cds.log
                    $LOG_DIR/is.log
@@ -1693,7 +1636,6 @@ cmd_start() {
 
   if [ "$SKIP_CDS" != "1" ] && ! is_running "$RUN_DIR/cds.pid"; then
     ensure_port_free "$CDS_PORT" "CDS"
-    [ "$DEBUG" != "1" ] || ensure_port_free "$DEBUG_PORT" "Delve"
   fi
   if [ "$SKIP_IS" != "1" ] && ! is_running "$RUN_DIR/is.pid"; then
     ensure_port_free "$IS_PORT" "IS HTTPS"

@@ -28,8 +28,7 @@ data from CDD.
 ./scripts/local-setup/script.sh down           # stop
 ```
 
-`--help` lists all options. `--debug` runs CDD under Delve for a debugger to attach; see
-[Debugging](debugging.md).
+`--help` lists all options.
 
 ---
 

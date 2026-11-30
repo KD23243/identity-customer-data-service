@@ -23,6 +23,8 @@
 #
 #   bin/start.sh            run CDD
 #   bin/start.sh --debug    run CDD, logging at DEBUG level
+#   bin/start.sh --debug 2345
+#                           the same, under Delve, for a debugger to attach on port 2345
 #
 # There is no background mode. Running CDD as a service is the job of whatever
 # already runs services — a systemd unit, a container runtime, a process
