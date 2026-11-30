@@ -13,10 +13,13 @@ and variables then work.
 
 ## Prerequisites
 
-- Delve. The pack does not include it; install it on the machine so that `dlv` is on `PATH`:
+- Go, or Delve. The pack does not include Delve. `--debug <port>` uses a `dlv` on `PATH`; failing
+  that, it builds the Delve version CDD pins with `go install` into `<CDD_HOME>/tools`, once, and
+  reuses it afterwards. Go fetches the source through the Go module proxy and checks it against the
+  checksum database. Without Go, install Delve yourself:
 
   ```bash
-  go install github.com/go-delve/delve/cmd/dlv@latest
+  go install github.com/go-delve/delve/cmd/dlv@v1.27.2
   ```
 
 - The CDD source at the version of the pack, so that the lines match:
@@ -31,6 +34,7 @@ and variables then work.
 bin/start.sh --debug 2345       # bin\start.bat --debug 2345 on Windows
 ```
 
+- The first start may install Delve first, which takes up to a minute.
 - CDD starts at once and does not wait for a debugger.
 - It runs in the foreground, as usual. Ctrl+C stops Delve and CDD together. CDD does not go through
   its graceful shutdown.
@@ -120,9 +124,11 @@ binds it to `127.0.0.1` only. Use it on a machine you control, not on a producti
 
 | Symptom | Cause and fix |
 |---|---|
-| `dlv is not on PATH` | Install Delve; the pack does not include it. See [Prerequisites](#prerequisites). |
+| `Delve, which is not installed, and Go is not installed to build it` | Install Go, or Delve. See [Prerequisites](#prerequisites). |
+| `could not install Delve` | `go install` failed; the output above it says why, often no access to the Go module proxy. Install Delve yourself, or set `GOPROXY`. |
 | `something is already listening on 127.0.0.1:2345` | Another Delve. Stop it, or pass another port to `--debug`. |
 | A line breakpoint never binds | The source paths do not match. Use **Attach to a CDD pack** for a release pack, or break on a function name. |
 | A breakpoint binds but is never hit | Check that the request reaches this CDD: the access log, or the `X-Correlation-ID` in the log. |
 | A variable shows as `optimized away` | A release build. See [What to expect from a release build](#what-to-expect-from-a-release-build). |
+| `HTTP/2 stream … was not closed cleanly: INTERNAL_ERROR` after a breakpoint | CDD sends a response within 15 seconds or drops it, and the clock runs while the request is paused. The stepping was real; send the request again. |
 | `Stop reason: exited` | CDD exited under Delve. The lines before it give the reason. |

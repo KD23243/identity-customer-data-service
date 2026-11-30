@@ -20,7 +20,10 @@ package cli
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,36 +87,89 @@ func TestDelveListensOnLoopbackAndRunsStart(t *testing.T) {
 	}
 }
 
-func TestStartUnderDelveRefusesBeforeRunningAnything(t *testing.T) {
+func TestStartUnderDelveRefusesATakenPort(t *testing.T) {
 	held, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = held.Close() }()
-	heldPort := held.Addr().(*net.TCPAddr).Port
 
-	free, err := net.Listen("tcp", "127.0.0.1:0")
+	err = startUnderDelve(newFlagSet("start"), t.TempDir(), held.Addr().(*net.TCPAddr).Port)
+	if err == nil || !strings.Contains(err.Error(), "already listening") {
+		t.Fatalf("got %v, want an error about the port", err)
+	}
+}
+
+// writeTool puts an executable shell script on a directory, standing in for a real tool.
+func writeTool(t *testing.T, dir, name, script string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in tools are shell scripts")
+	}
+	tool := filepath.Join(dir, name)
+	// #nosec G306 -- an executable in the test's own directory.
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return tool
+}
+
+func TestResolveDelvePrefersPath(t *testing.T) {
+	bin := t.TempDir()
+	want := writeTool(t, bin, "dlv", "")
+	t.Setenv("PATH", bin)
+
+	got, err := resolveDelve(t.TempDir(), 2345)
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestResolveDelveReusesTheOneInstalledInThePack(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "tools"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	want := writeTool(t, filepath.Join(home, "tools"), "dlv", "")
+	t.Setenv("PATH", t.TempDir()) // neither dlv nor go
+
+	got, err := resolveDelve(home, 2345)
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestResolveDelveInstallsThePinnedVersionWithGo(t *testing.T) {
+	home := t.TempDir()
+	bin := t.TempDir()
+	record := filepath.Join(t.TempDir(), "go-args")
+	// The stand-in go records its arguments and installs a dlv where GOBIN says.
+	writeTool(t, bin, "go", `echo "$@" > `+record+`
+/bin/mkdir -p "$GOBIN" && printf '#!/bin/sh\n' > "$GOBIN/dlv" && /bin/chmod 700 "$GOBIN/dlv"
+`)
+	t.Setenv("PATH", bin)
+
+	got, err := resolveDelve(home, 2345)
 	if err != nil {
 		t.Fatal(err)
 	}
-	freePort := free.Addr().(*net.TCPAddr).Port
-	_ = free.Close()
+	if want := filepath.Join(home, "tools", "dlv"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	args, err := os.ReadFile(record) // #nosec G304 -- a file in the test's own directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "install " + delvePackage + "@" + delveVersion + "\n"; string(args) != want {
+		t.Fatalf("go ran with %q, want %q", args, want)
+	}
+}
 
-	t.Setenv("PATH", t.TempDir()) // no dlv
+func TestResolveDelveWithoutGoSaysWhatToInstall(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 
-	for _, tc := range []struct {
-		name string
-		port int
-		want string
-	}{
-		{"port taken", heldPort, "already listening"},
-		{"no Delve", freePort, "dlv is not on PATH"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := startUnderDelve(newFlagSet("start"), tc.port)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("got %v, want an error containing %q", err, tc.want)
-			}
-		})
+	_, err := resolveDelve(t.TempDir(), 2345)
+	if err == nil || !strings.Contains(err.Error(), "Go is not installed") {
+		t.Fatalf("got %v, want an error naming Go", err)
 	}
 }

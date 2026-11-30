@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -90,20 +91,24 @@ func allDigits(s string) bool {
 	return true
 }
 
+// delveVersion is the Delve installed on first use. Delve supports the last few Go releases, so it
+// moves with the Go version in go.mod.
+const delveVersion = "v1.27.2"
+
+const delvePackage = "github.com/go-delve/delve/cmd/dlv"
+
 // startUnderDelve hands this start over to Delve, which runs `cdd start` with the same options,
-// logging at DEBUG level, and listens on loopback for a debugger to attach. Delve is not in the
-// pack; it has to be on PATH. Whoever reaches the port can run code as CDD, so it is never bound
-// beyond loopback.
-func startUnderDelve(flags *flag.FlagSet, port int) error {
+// logging at DEBUG level, and listens on loopback for a debugger to attach. Whoever reaches the
+// port can run code as CDD, so it is never bound beyond loopback.
+func startUnderDelve(flags *flag.FlagSet, cdsHome string, port int) error {
 	listen := net.JoinHostPort(loopback, strconv.Itoa(port))
 	if listening(loopback, port) {
 		return fmt.Errorf("something is already listening on %s, so Delve cannot listen there.\n"+
 			"Stop it, or pass another port to --debug", listen)
 	}
-	dlv, err := exec.LookPath("dlv")
+	dlv, err := resolveDelve(cdsHome, port)
 	if err != nil {
-		return fmt.Errorf("--debug %d runs CDD under Delve, and dlv is not on PATH.\n"+
-			"Install it with: go install github.com/go-delve/delve/cmd/dlv@latest", port)
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -113,6 +118,47 @@ func startUnderDelve(flags *flag.FlagSet, port int) error {
 	stepf("Starting CDD under Delve, listening on %s for a debugger", listen)
 	infof("This is a release build: some variables show as optimized away. Ctrl+C stops Delve and CDD.")
 	return execDelve(dlv, delveArgs(exe, listen, forwardedStartArgs(flags)))
+}
+
+// resolveDelve finds the Delve to run. The pack does not include it: a dlv on PATH comes first,
+// then the one an earlier start installed into <CDD_HOME>/tools. Failing both, it is built with Go
+// when Go is installed, which fetches the source through the Go module proxy and checks it against
+// the checksum database.
+func resolveDelve(cdsHome string, port int) (string, error) {
+	if dlv, err := exec.LookPath("dlv"); err == nil {
+		return dlv, nil
+	}
+	tools := path(cdsHome, "tools")
+	installed := filepath.Join(tools, executableName("dlv"))
+	if _, err := os.Stat(installed); err == nil {
+		return installed, nil
+	}
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		return "", fmt.Errorf("--debug %d runs CDD under Delve, which is not installed, and Go is not "+
+			"installed to build it.\nInstall Go, or Delve: go install %s@%s", port, delvePackage, delveVersion)
+	}
+
+	stepf("Installing Delve %s into %s, once", delveVersion, tools)
+	// #nosec G204 -- go is resolved from PATH, and the arguments are fixed.
+	cmd := exec.Command(goTool, "install", delvePackage+"@"+delveVersion)
+	cmd.Env = append(os.Environ(), "GOBIN="+tools)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("could not install Delve with %s: %w", goTool, err)
+	}
+	if _, err := os.Stat(installed); err != nil {
+		return "", fmt.Errorf("go install reported success, but %s is missing: %w", installed, err)
+	}
+	return installed, nil
+}
+
+// executableName adds the extension Windows needs.
+func executableName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 // forwardedStartArgs rebuilds the start command line Delve runs: every option that was set, with

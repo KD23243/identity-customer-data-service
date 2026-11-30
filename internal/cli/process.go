@@ -61,7 +61,7 @@ func runStart(args []string) error {
 			cfg.syncAddress(), configFile)
 	}
 	if debug.port != 0 {
-		return startUnderDelve(flags, debug.port)
+		return startUnderDelve(flags, cdsHome, debug.port)
 	}
 
 	if debug.on {
