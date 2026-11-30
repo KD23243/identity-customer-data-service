@@ -1008,16 +1008,39 @@ func (ph *ProfileHandler) SyncProfile(writer http.ResponseWriter, request *http.
 	if profileSync.Event == constants.AddUserEvent {
 		if profileSync.ProfileCookie != "" && profileSync.UserID != "" {
 			logger.Debug("Syncing profile for user id: " + profileSync.UserID + " with a profile cookie")
-			cookieObj, err := profilesService.GetProfileCookieByID(ctx, profileSync.ProfileCookie, org.ID)
-			if err == nil && cookieObj != nil && cookieObj.IsActive {
-				profileID = cookieObj.ProfileID
-				logger.Debug("Found active profile cookie with profile id: " + profileID)
-				audit.SetTargetID(ctx, profileID)
+			createOwnProfile := func(reason string) {
+				logger.Debug(fmt.Sprintf("Not linking the profile cookie to the new user: %s, as %s. Creating "+
+					"a profile for the user.", profileSync.UserID, reason))
+				if err := createProfileForUserIfMissing(ctx, profilesService, profileSync.UserID, org.ID,
+					identityClaims); err != nil {
+					utils.HandleError(writer, err)
+				}
 			}
+
+			cookieObj, err := profilesService.GetProfileCookieByID(ctx, profileSync.ProfileCookie, org.ID)
+			if err != nil && !utils.HasClientErrorCode(err, errors2.ProfileCookieNotFound.Code) {
+				utils.HandleError(writer, err)
+				return
+			}
+			if cookieObj == nil {
+				createOwnProfile("the cookie is unknown")
+				return
+			}
+			if !cookieObj.IsActive {
+				createOwnProfile("the cookie is inactive")
+				return
+			}
+			profileID = cookieObj.ProfileID
+			logger.Debug("Found active profile cookie with profile id: " + profileID)
+			audit.SetTargetID(ctx, profileID)
 
 			// This scenario is when the user anonymously tried and then trying to signup or login. So profile with
 			// profile id exists
 			existingProfile, err = profilesService.GetProfile(ctx, profileID, org.ID)
+			if utils.HasClientErrorCode(err, errors2.ProfileNotFound.Code) || (err == nil && existingProfile == nil) {
+				createOwnProfile("the profile of the cookie does not exist")
+				return
+			}
 			if err != nil {
 				utils.HandleError(writer, err)
 				return
@@ -1027,10 +1050,7 @@ func (ph *ProfileHandler) SyncProfile(writer http.ResponseWriter, request *http.
 				// user. Do not give it to the new user. Create a separate profile for the new user instead.
 				logger.Warn(fmt.Sprintf("Profile: %s is already linked to a different user. Not linking it "+
 					"to the new user: %s.", existingProfile.ProfileID, profileSync.UserID))
-				if err := createProfileForUserIfMissing(ctx, profilesService, profileSync.UserID, org.ID,
-					identityClaims); err != nil {
-					utils.HandleError(writer, err)
-				}
+				createOwnProfile("the profile of the cookie belongs to another user")
 				return
 			}
 			if existingProfile != nil {
