@@ -1,0 +1,31 @@
+{
+    // Attach to CDD started with `bin/start.sh --debug 2345`. See docs/guides/debugging.md.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // A pack from the releases page. It was built in GitHub Actions, so its source paths
+            // are mapped to this checkout.
+            "name": "Attach to a CDD pack",
+            "type": "go",
+            "request": "attach",
+            "mode": "remote",
+            "host": "127.0.0.1",
+            "port": 2345,
+            "substitutePath": [
+                {
+                    "from": "${workspaceFolder}",
+                    "to": "/home/runner/work/identity-customer-data-service/identity-customer-data-service"
+                }
+            ]
+        },
+        {
+            // A pack built from this checkout with `make dist`, whose paths need no mapping.
+            "name": "Attach to a CDD pack built here",
+            "type": "go",
+            "request": "attach",
+            "mode": "remote",
+            "host": "127.0.0.1",
+            "port": 2345
+        }
+    ]
+}

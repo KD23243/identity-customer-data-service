@@ -33,8 +33,10 @@ import (
 // this: one process to watch, its logs on stdout, and a signal to end it.
 func runStart(args []string) error {
 	flags := newFlagSet("start")
-	debug := flags.Bool("debug", false, "log at DEBUG level")
-	if err := parse(flags, args); err != nil {
+	var debug debugOption
+	flags.Var(&debug, "debug", "log at DEBUG level. --debug PORT also runs CDD under Delve, listening on "+
+		"127.0.0.1:PORT for a debugger to attach; needs dlv on PATH")
+	if err := parse(flags, joinDebugPort(args)); err != nil {
 		return err
 	}
 
@@ -58,8 +60,11 @@ func runStart(args []string) error {
 			"Stop it, or change sync.addr in %s",
 			cfg.syncAddress(), configFile)
 	}
+	if debug.port != 0 {
+		return startUnderDelve(flags, cdsHome, debug.port)
+	}
 
-	if *debug {
+	if debug.on {
 		// Set before the secrets are applied, so the file cannot override a
 		// level the operator asked for on the command line.
 		if err := os.Setenv("LOG_LEVEL", "DEBUG"); err != nil {

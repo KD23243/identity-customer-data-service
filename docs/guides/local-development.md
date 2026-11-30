@@ -41,6 +41,9 @@ Then enable CDD for the organization from the Console.
 bin/start.sh --debug
 ```
 
+To step through the code in a debugger, add a port: `bin/start.sh --debug 2345`. A pack built from
+your checkout needs no path mapping; see [Debugging](debugging.md).
+
 ## Pick up a code change
 
 From the repository root, rebuild the binary into the pack and start it again.

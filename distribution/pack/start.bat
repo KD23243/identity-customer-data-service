@@ -23,6 +23,8 @@ rem through:
 rem
 rem   bin\start.bat            run CDD
 rem   bin\start.bat --debug    run CDD, logging at DEBUG level
+rem   bin\start.bat --debug 2345
+rem                            the same, under Delve, for a debugger to attach on port 2345
 rem
 rem There is no background mode. Running CDD as a service is the job of a
 rem service wrapper, which runs this in the foreground too.
