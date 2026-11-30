@@ -1050,10 +1050,7 @@ func (ph *ProfileHandler) SyncProfile(writer http.ResponseWriter, request *http.
 				// user. Do not give it to the new user. Create a separate profile for the new user instead.
 				logger.Warn(fmt.Sprintf("Profile: %s is already linked to a different user. Not linking it "+
 					"to the new user: %s.", existingProfile.ProfileID, profileSync.UserID))
-				if err := createProfileForUserIfMissing(ctx, profilesService, profileSync.UserID, org.ID,
-					identityClaims); err != nil {
-					utils.HandleError(writer, err)
-				}
+				createOwnProfile("the profile of the cookie belongs to another user")
 				return
 			}
 			if existingProfile != nil {
