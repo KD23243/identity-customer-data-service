@@ -293,7 +293,7 @@ func GetProfileSchemaAttributeByName(ctx context.Context,
 		CanonicalValues:       canonicalValues,
 	}
 
-	logger.Info(fmt.Sprintf("Successfully fetched profile schema attribute '%s' for organizaton '%s'",
+	logger.Debug(fmt.Sprintf("Successfully fetched profile schema attribute '%s' for organizaton '%s'",
 		attributeName, orgID))
 	return attr, nil
 }

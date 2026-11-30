@@ -479,7 +479,7 @@ func (c *IdentityClient) FetchApplicationIdentifier(
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	log.GetLogger().Info("Filtering applications at:" + u.String())
+	log.GetLogger().Debug("Filtering applications at:" + u.String())
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		errorMsg := fmt.Sprintf("Failed to fetch applications for org: %s", orgHandle)
@@ -716,7 +716,7 @@ func isUnauthorized(err error) bool {
 
 func (c *IdentityClient) introspectWith(introspectionEndpoint string, authenticate func(*http.Request),
 	form url.Values) (map[string]interface{}, error) {
-	log.GetLogger().Info("Introspecting token at endpoint: " + introspectionEndpoint)
+	log.GetLogger().Debug("Introspecting token at endpoint: " + introspectionEndpoint)
 	req, err := http.NewRequest("POST", introspectionEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
@@ -777,10 +777,10 @@ func (c *IdentityClient) GetProfileSchema(orgHandle string) ([]model.ProfileSche
 		logger.Debug(fmt.Sprintf("Failed to fetch dialects for the organization:%s", orgHandle), log.Error(err))
 		return nil, err
 	}
-	logger.Info(fmt.Sprintf("Fetched %d dialects for the organization:%s", len(dialects), orgHandle))
+	logger.Debug(fmt.Sprintf("Fetched %d dialects for the organization:%s", len(dialects), orgHandle))
 	var result []model.ProfileSchemaAttribute
 	for _, dialect := range dialects {
-		logger.Info("Processing dialect", log.String("dialectURI", fmt.Sprintf("%v", dialect["dialectURI"])))
+		logger.Debug("Processing dialect", log.String("dialectURI", fmt.Sprintf("%v", dialect["dialectURI"])))
 		dialectURI := fmt.Sprintf("%v", dialect["dialectURI"])
 		dialectID := fmt.Sprintf("%v", dialect["id"])
 
@@ -974,7 +974,7 @@ func (c *IdentityClient) GetLocalClaimsMap(orgHandle string) (map[string]map[str
 		return nil, err
 	}
 	logger := log.GetLogger()
-	logger.Info("Fetching local claims from endpoint: " + endpoint)
+	logger.Debug("Fetching local claims from endpoint: " + endpoint)
 	req, _ := http.NewRequest("GET", endpoint, nil)
 	token, err := c.FetchToken(orgHandle)
 	if err != nil {
@@ -1004,11 +1004,7 @@ func (c *IdentityClient) GetLocalClaimsMap(orgHandle string) (map[string]map[str
 	var claims []map[string]interface{}
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		errorMsg := fmt.Sprintf(
-			"Failed to fetch local claims, status code: %d, response: %s",
-			resp.StatusCode,
-			string(body),
-		)
+		errorMsg := fmt.Sprintf("Failed to fetch local claims, status code: %d", resp.StatusCode)
 		logger.Debug(errorMsg, log.Error(err))
 		return nil, errors2.NewServerError(errors2.ErrorMessage{
 			Code:        errors2.GetLocalClaimsFailed.Code,
