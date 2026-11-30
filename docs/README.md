@@ -69,6 +69,7 @@ covers configuration, certificates, secrets and running CDD as a service.
 | [Searching Profiles](guides/searching-profiles.md) | Exact, fuzzy and hybrid search over an organization's profiles |
 | [Reviewing Matches](guides/reviewing-matches.md) | The review queue: approving or rejecting the merges CDD holds back for a person |
 | [Local Development Setup](guides/local-development.md) | Running CDD with an Identity Server locally, from source |
+| [Debugging](guides/debugging.md) | Running CDD under Delve and attaching VS Code, GoLand or `dlv`; debugging tests |
 | [IS Sync](guides/is-sync.md) | Identity Server event integration — user lifecycle and session events |
 | [Schema Sync](guides/schema-sync.md) | Keeping CDD schema aligned with IS claim changes |
 | [Service Credentials](guides/service-credentials.md) | Where the credentials CDD calls the Identity Server management APIs with come from, one pair per organization |

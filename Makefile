@@ -44,6 +44,11 @@ PROJECT_BIN_DIR := $(PROJECT_DIR)/bin
 TOOL_BIN ?= $(PROJECT_BIN_DIR)/tools
 GOLANGCI_LINT ?= $(TOOL_BIN)/golangci-lint
 GOLANGCI_LINT_VERSION ?= v2.14.0
+DLV ?= $(TOOL_BIN)/dlv
+DLV_VERSION ?= v1.27.2
+
+# Port Delve listens on, on 127.0.0.1 only, for a debugger to attach.
+DEBUG_PORT ?= 2345
 
 $(TOOL_BIN):
 	mkdir -p $(TOOL_BIN)
@@ -70,6 +75,15 @@ lint: golangci-lint
 # Lint all the code.
 lint-all: golangci-lint
 	cd . && $(GOLANGCI_LINT) run ./...
+
+# Run CDD from source under Delve, for a debugger to attach on DEBUG_PORT.
+#
+# The home is config/ unless CDS_HOME is set, as for a run from source. The
+# server starts at once; a debugger can attach, detach and attach again.
+debug: dlv
+	mkdir -p $(BUILD_DIR) && \
+	CDS_HOME=$${CDS_HOME:-config} $(DLV) debug ./cmd/server --output $(BUILD_DIR)/$(BINARY_NAME)-debug \
+		--headless --listen=127.0.0.1:$(DEBUG_PORT) --api-version=2 --accept-multiclient --continue
 
 # Run the integration suite against PostgreSQL, which needs Docker.
 integration-test:
@@ -236,11 +250,12 @@ help:
 	@echo "  unit-test                  - Run unit tests with the race detector."
 	@echo "  unit-test-coverage         - Run unit tests and write coverage reports to target/coverage."
 	@echo "  lint                       - Run golangci-lint."
+	@echo "  debug                      - Run CDD from source under Delve for a debugger to attach (DEBUG_PORT, default 2345)."
 	@echo "  help                       - Show this help message."
 
-.PHONY: all clean build dist clean-dist check-licenses check-license-headers _dist_one _dist_metadata lint lint-all help integration-test integration-test-sqlite integration-test-mysql integration-test-mssql integration-test-oracle mq-integration-test unit-test unit-test-coverage
+.PHONY: all clean build dist clean-dist check-licenses check-license-headers _dist_one _dist_metadata lint lint-all debug help integration-test integration-test-sqlite integration-test-mysql integration-test-mssql integration-test-oracle mq-integration-test unit-test unit-test-coverage
 
-.PHONY: go_install_tool golangci-lint
+.PHONY: go_install_tool golangci-lint dlv
 
 define go_install_tool
 	cd /tmp && \
@@ -251,3 +266,8 @@ golangci-lint: $(GOLANGCI_LINT)
 
 $(GOLANGCI_LINT): $(TOOL_BIN)
 	$(call go_install_tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
+
+dlv: $(DLV)
+
+$(DLV): $(TOOL_BIN)
+	$(call go_install_tool,$(DLV),github.com/go-delve/delve/cmd/dlv,$(DLV_VERSION))

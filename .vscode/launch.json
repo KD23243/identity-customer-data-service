@@ -1,0 +1,40 @@
+{
+    // Debug configurations for CDD. See docs/guides/debugging.md.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // Attach to the Delve of `make debug` or `scripts/local-setup/script.sh start --debug`.
+            "name": "Attach to CDD",
+            "type": "go",
+            "request": "attach",
+            "mode": "remote",
+            "host": "127.0.0.1",
+            "port": 2345
+        },
+        {
+            "name": "Debug tests in this package",
+            "type": "go",
+            "request": "launch",
+            "mode": "test",
+            "program": "${fileDirname}"
+        },
+        {
+            "name": "Debug an integration test (SQLite)",
+            "type": "go",
+            "request": "launch",
+            "mode": "test",
+            "program": "${workspaceFolder}/test/integration",
+            "env": {
+                "CDS_TEST_DB": "sqlite"
+            },
+            "args": ["-test.run", "${input:testName}", "-test.v"]
+        }
+    ],
+    "inputs": [
+        {
+            "id": "testName",
+            "type": "promptString",
+            "description": "Test name or regular expression, as for go test -run"
+        }
+    ]
+}
