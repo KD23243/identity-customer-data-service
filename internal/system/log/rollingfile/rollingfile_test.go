@@ -31,14 +31,14 @@ import (
 
 func backups(t *testing.T, dir string) []string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(dir, "cds-*.log"))
+	matches, err := filepath.Glob(filepath.Join(dir, "cdd-*.log"))
 	require.NoError(t, err)
 	return matches
 }
 
 func TestRotatesAtSizeLimit(t *testing.T) {
 	dir := t.TempDir()
-	writer, err := New(Config{Path: filepath.Join(dir, "cds.log"), MaxSizeMB: 1})
+	writer, err := New(Config{Path: filepath.Join(dir, "cdd.log"), MaxSizeMB: 1})
 	require.NoError(t, err)
 	defer func() { _ = writer.Close() }()
 
@@ -49,14 +49,14 @@ func TestRotatesAtSizeLimit(t *testing.T) {
 	}
 
 	assert.Len(t, backups(t, dir), 2, "each record that does not fit starts a new file")
-	active, err := os.Stat(filepath.Join(dir, "cds.log"))
+	active, err := os.Stat(filepath.Join(dir, "cdd.log"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(record)), active.Size(), "a record is never split between two files")
 }
 
 func TestRotatesWhenTheDayChanges(t *testing.T) {
 	dir := t.TempDir()
-	writer, err := New(Config{Path: filepath.Join(dir, "cds.log")})
+	writer, err := New(Config{Path: filepath.Join(dir, "cdd.log")})
 	require.NoError(t, err)
 	defer func() { _ = writer.Close() }()
 
@@ -72,12 +72,12 @@ func TestRotatesWhenTheDayChanges(t *testing.T) {
 
 	rotated := backups(t, dir)
 	require.Len(t, rotated, 1)
-	assert.Equal(t, "cds-2026-11-11.1.log", filepath.Base(rotated[0]), "the name has the date of the content")
+	assert.Equal(t, "cdd-2026-11-11.1.log", filepath.Base(rotated[0]), "the name has the date of the content")
 }
 
 func TestKeepsOnlyMaxBackups(t *testing.T) {
 	dir := t.TempDir()
-	writer, err := New(Config{Path: filepath.Join(dir, "cds.log"), MaxSizeMB: 1, MaxBackups: 2})
+	writer, err := New(Config{Path: filepath.Join(dir, "cdd.log"), MaxSizeMB: 1, MaxBackups: 2})
 	require.NoError(t, err)
 	defer func() { _ = writer.Close() }()
 
@@ -94,6 +94,6 @@ func TestInvalidConfigIsRefused(t *testing.T) {
 	_, err := New(Config{})
 	assert.Error(t, err)
 
-	_, err = New(Config{Path: filepath.Join(t.TempDir(), "cds.log"), MaxSizeMB: -1})
+	_, err = New(Config{Path: filepath.Join(t.TempDir(), "cdd.log"), MaxSizeMB: -1})
 	assert.Error(t, err)
 }

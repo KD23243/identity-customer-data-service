@@ -126,7 +126,7 @@ func TestConcurrentReadsAndWrites(t *testing.T) {
 }
 
 func TestCacheDoesNotLogItsKeys(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cds.log")
+	path := filepath.Join(t.TempDir(), "cdd.log")
 	options := log.Options{Level: "DEBUG", Output: log.OutputOptions{File: log.FileOutput(path)}}
 	if err := log.Configure(options); err != nil {
 		t.Fatal(err)

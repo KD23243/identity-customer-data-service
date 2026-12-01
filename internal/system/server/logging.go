@@ -39,7 +39,7 @@ const (
 	defaultLogDir        = "repository/logs"
 	defaultConsoleFormat = log.FormatText
 	defaultFileFormat    = log.FormatJSON
-	appLogFileName       = "cds.log"
+	appLogFileName       = "cdd.log"
 	accessLogFileName    = "http_access.log"
 	auditLogFileName     = "audit.log"
 )

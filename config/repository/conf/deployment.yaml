@@ -34,7 +34,7 @@ log:
     #    - "INFO", "WARN", "ERROR", "DEBUG" - and environment specific log level
     outputs:
       file:
-        name: "cds.log"
+        name: "cdd.log"
   # Access log: one record for each HTTP request.
   access:
     enabled: true

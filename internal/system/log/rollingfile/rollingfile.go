@@ -19,8 +19,8 @@
 // Package rollingfile provides a log file writer that rotates the file each day and when the file
 // reaches a size limit. It keeps a limited number of rotated files.
 //
-// The active file keeps its configured name, for example cds.log. A rotated file gets the date of
-// its content and a sequence number, for example cds-2026-11-11.1.log.
+// The active file keeps its configured name, for example cdd.log. A rotated file gets the date of
+// its content and a sequence number, for example cdd-2026-11-11.1.log.
 package rollingfile
 
 import (

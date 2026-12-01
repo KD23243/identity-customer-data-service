@@ -4,7 +4,7 @@ CDD writes three log streams. Each record has a `log_type` field that names its 
 
 | Stream | `log_type` | Content | File |
 |---|---|---|---|
-| Application log | `app` | What the server and its workers do | `cds.log` |
+| Application log | `app` | What the server and its workers do | `cdd.log` |
 | Access log | `access` | One record for each HTTP request | `http_access.log` |
 | Audit log | `audit` | Who did what to which resource, with what outcome | `audit.log` |
 
@@ -34,7 +34,7 @@ log:
     level: "INFO"              # DEBUG, INFO, WARN, ERROR
     outputs:
       file:
-        name: "cds.log"
+        name: "cdd.log"
   access:
     enabled: true
     outputs:
@@ -61,7 +61,7 @@ CDD finds the value of an output key in this sequence:
 | `outputs.console.format` | `log.outputs` and each type | `text` |
 | `outputs.file.enabled` | `log.outputs` and each type | `false` |
 | `outputs.file.format` | `log.outputs` and each type | `json` |
-| `outputs.file.name` | Each type only | `cds.log`, `http_access.log`, `audit.log` |
+| `outputs.file.name` | Each type only | `cdd.log`, `http_access.log`, `audit.log` |
 | `outputs.file.dir`, `max_size_mb`, `max_backups` | `log.outputs` and each type | `repository/logs`, `10`, `20` |
 
 Rules:
@@ -70,7 +70,7 @@ Rules:
 - The audit log is always JSON. CDD does not start if `log.audit.outputs.<output>.format` is not `json`.
 - CDD does not start if `log.outputs.file.name` is set, or if a file name is a path.
 - `log.log_level` stays valid for existing deployment files. `log.app.level` takes precedence.
-- A rotated file has the date of its content and a sequence number, for example `cds-2026-11-11.1.log`.
+- A rotated file has the date of its content and a sequence number, for example `cdd-2026-11-11.1.log`.
 - If a log type has no output enabled, it writes to the console. A configuration error cannot silence the logs.
 - When all log types go to standard output, use the `log_type` field to separate them in a log collector.
 
