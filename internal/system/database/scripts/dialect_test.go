@@ -177,7 +177,7 @@ func Test_JSONEqCondition(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if expected := `JSON_VALUE(a.application_data, '$."app_specific_data"."ui.mode"') = $2`; condition != expected {
+		if expected := `JSON_VALUE(CASE WHEN ISJSON(a.application_data) = 1 THEN a.application_data END, '$."app_specific_data"."ui.mode"') = $2`; condition != expected {
 			t.Errorf("expected %q, got %q", expected, condition)
 		}
 		if arg != "dark" {
@@ -264,7 +264,7 @@ func Test_JSONLikeCondition(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		expected := `JSON_VALUE(p.traits, '$."email"') LIKE $2`
+		expected := `JSON_VALUE(CASE WHEN ISJSON(p.traits) = 1 THEN p.traits END, '$."email"') LIKE $2`
 		if condition != expected {
 			t.Errorf("expected %q, got %q", expected, condition)
 		}

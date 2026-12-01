@@ -111,6 +111,7 @@ func Test_UnificationCandidateMatching(t *testing.T) {
 		{"quoted value", `{"email":"x\" || @ == \"y"}`, "identity_attributes.email", []string{`x" || @ == "y`}, true},
 		{"SQL-like value", `{"email":"x' OR 1=1 --"}`, "identity_attributes.email", []string{"x' OR 1=1 --"}, true},
 		{"no incoming strings", `{"email":"a"}`, "identity_attributes.email", nil, false},
+		{"null document", `null`, "identity_attributes.email", []string{"null"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
