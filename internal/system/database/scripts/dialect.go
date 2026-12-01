@@ -169,10 +169,10 @@ func JSONLikeCondition(dbType, column string, path []string, argID int) (string,
 	}
 }
 
-// mssqlJSONDocument reads a column that is not valid JSON, such as null, as NULL,
+// mssqlJSONDocument reads an empty map, stored as the text null, as NULL,
 // because SQL Server's JSON functions raise an error on it.
 func mssqlJSONDocument(column string) string {
-	return fmt.Sprintf("CASE WHEN ISJSON(%[1]s) = 1 THEN %[1]s END", column)
+	return fmt.Sprintf("NULLIF(%s, N'null')", column)
 }
 
 // jsonPathExpression renders a JSON path expression for json_extract,
