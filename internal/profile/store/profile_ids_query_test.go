@@ -89,11 +89,11 @@ func Test_buildProfileIDsQuery(t *testing.T) {
 		database.TypeMSSQL: {
 			conditions: []string{
 				`p.org_id = $1`,
-				`JSON_VALUE(p.traits, '$."city"') = $2`,
-				`JSON_VALUE(p.traits, '$."city"') LIKE $3`,
+				`JSON_VALUE(NULLIF(p.traits, N'null'), '$."city"') = $2`,
+				`JSON_VALUE(NULLIF(p.traits, N'null'), '$."city"') LIKE $3`,
 				`p.user_id LIKE $4`,
-				`JSON_VALUE(a_app_1.application_data, '$."app_specific_data"."theme"') LIKE $6`,
-				`JSON_VALUE(a.application_data, '$."app_specific_data"."mode"') = $7`,
+				`JSON_VALUE(NULLIF(a_app_1.application_data, N'null'), '$."app_specific_data"."theme"') LIKE $6`,
+				`JSON_VALUE(NULLIF(a.application_data, N'null'), '$."app_specific_data"."mode"') = $7`,
 			},
 			args: []interface{}{"org-1", "Colombo", "%ndy", "%ice%", "app-1", "da%", "dark", "id-a", "id-b"},
 		},

@@ -155,7 +155,7 @@ func mssqlLookupStatement(column string, keyCount int) string {
 	)
 
 	var from strings.Builder
-	fmt.Fprintf(&from, "(SELECT %s AS v, 5 AS t) s0 ", column)
+	fmt.Fprintf(&from, "(SELECT %s AS v, 5 AS t) s0 ", mssqlJSONDocument(column))
 	previous := "s0"
 	for i := 1; i <= keyCount; i++ {
 		unwrapped := fmt.Sprintf("u%d", i)

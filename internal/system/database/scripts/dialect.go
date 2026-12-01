@@ -99,7 +99,11 @@ func JSONEqCondition(dbType, column string, path []string, value string, argID i
 		condition := fmt.Sprintf("JSON_UNQUOTE(JSON_EXTRACT(%s, '%s')) = $%d",
 			column, jsonPathExpression(path), argID)
 		return condition, value, nil
-	case database.TypeMSSQL, database.TypeOracle:
+	case database.TypeMSSQL:
+		condition := fmt.Sprintf("JSON_VALUE(%s, '%s') = $%d",
+			mssqlJSONDocument(column), jsonPathExpression(path), argID)
+		return condition, value, nil
+	case database.TypeOracle:
 		condition := fmt.Sprintf("JSON_VALUE(%s, '%s') = $%d", column, jsonPathExpression(path), argID)
 		return condition, value, nil
 	default:
@@ -155,11 +159,20 @@ func JSONLikeCondition(dbType, column string, path []string, argID int) (string,
 	case database.TypeMySQL:
 		return fmt.Sprintf("JSON_UNQUOTE(JSON_EXTRACT(%s, '%s')) %s $%d",
 			column, jsonPathExpression(path), operator, argID), nil
-	case database.TypeMSSQL, database.TypeOracle:
+	case database.TypeMSSQL:
+		return fmt.Sprintf("JSON_VALUE(%s, '%s') %s $%d",
+			mssqlJSONDocument(column), jsonPathExpression(path), operator, argID), nil
+	case database.TypeOracle:
 		return fmt.Sprintf("JSON_VALUE(%s, '%s') %s $%d", column, jsonPathExpression(path), operator, argID), nil
 	default:
 		return "", unsupportedDatasource(dbType)
 	}
+}
+
+// mssqlJSONDocument reads an empty map, stored as the text null, as NULL,
+// because SQL Server's JSON functions raise an error on it.
+func mssqlJSONDocument(column string) string {
+	return fmt.Sprintf("NULLIF(%s, N'null')", column)
 }
 
 // jsonPathExpression renders a JSON path expression for json_extract,

@@ -86,7 +86,7 @@ func Test_BuildFindOldestReferenceProfileIDByAttributeValuesQuery(t *testing.T) 
 			t.Errorf("expected %#v, got %#v", expected, args)
 		}
 		text := query.GetQuery(database.TypeMSSQL)
-		for _, part := range []string{"(SELECT p.traits AS v, 5 AS t) s0", "= $4) s1", "= $5) s2",
+		for _, part := range []string{"(SELECT NULLIF(p.traits, N'null') AS v, 5 AS t) s0", "= $4) s1", "= $5) s2",
 			"OPENJSON($6)", "SELECT TOP (1) p.profile_id"} {
 			if !strings.Contains(text, part) {
 				t.Errorf("the MSSQL statement does not contain %q:\n%s", part, text)
