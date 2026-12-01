@@ -94,8 +94,14 @@ func (c *IdentityClient) GetOrganization(primaryHandle, orgID string) (ISOrganiz
 
 // ListDescendantOrganizations returns all organizations below the primary organization.
 func (c *IdentityClient) ListDescendantOrganizations(primaryHandle string) ([]ISOrganization, error) {
-	next := fmt.Sprintf("https://%s/t/%s/api/server/v1/organizations?recursive=true&limit=100", c.BaseURL,
-		url.PathEscape(primaryHandle))
+	listURL := url.URL{
+		Scheme:   "https",
+		Host:     c.BaseURL,
+		Path:     "/t/" + primaryHandle + "/api/server/v1/organizations",
+		RawPath:  "/t/" + url.PathEscape(primaryHandle) + "/api/server/v1/organizations",
+		RawQuery: "recursive=true&limit=100",
+	}
+	next := listURL.String()
 	var all []ISOrganization
 	for pages := 1; next != ""; pages++ {
 		if pages%100 == 0 {
@@ -109,15 +115,36 @@ func (c *IdentityClient) ListDescendantOrganizations(primaryHandle string) ([]IS
 		all = append(all, page.Organizations...)
 		next = ""
 		for _, link := range page.Links {
-			if link.Rel == "next" && link.Href != "" {
-				next = link.Href
-				if strings.HasPrefix(next, "/") {
-					next = "https://" + c.BaseURL + next
-				}
+			if link.Rel != "next" || link.Href == "" {
+				continue
 			}
+			pageURL, err := nextPageURL(listURL, link.Href)
+			if err != nil {
+				return nil, errors2.NewServerError(errors2.ErrorMessage{
+					Code:        errors2.OrganizationSync.Code,
+					Message:     errors2.OrganizationSync.Message,
+					Description: fmt.Sprintf("IS returned a next link that cannot be read: %q", link.Href),
+				}, err)
+			}
+			next = pageURL
 		}
 	}
 	return all, nil
+}
+
+// nextPageURL builds the request for the next page of an organization list.
+func nextPageURL(listURL url.URL, href string) (string, error) {
+	link, err := url.Parse(href)
+	if err != nil {
+		return "", err
+	}
+	if (link.Host != "" && !strings.EqualFold(link.Host, listURL.Host)) ||
+		(link.Scheme != "" && !strings.EqualFold(link.Scheme, "https")) {
+		log.GetLogger().Warn(fmt.Sprintf("IS returned a next link to '%s://%s'. CDS reads the next page "+
+			"from the configured IS host, '%s', over HTTPS.", link.Scheme, link.Host, listURL.Host))
+	}
+	listURL.RawQuery = link.RawQuery
+	return listURL.String(), nil
 }
 
 // getJSON sends a GET request with a token for the organization, and decodes a 200 response into
