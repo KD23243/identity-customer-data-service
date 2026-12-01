@@ -296,6 +296,13 @@ var (
 		Description: "The identity attributes of a profile linked to a user come from the identity provider",
 	}
 
+	NoPermanentProfile = ErrorMessage{
+		Code:    errorPrefix + "11019",
+		Message: "User has no permanent profile.",
+		Description: "No permanent profile exists for the given user_id. A profile can only be linked to a user " +
+			"that the identity provider has synced",
+	}
+
 	UnificationRuleNotFound = ErrorMessage{
 		Code:    errorPrefix + "12001",
 		Message: "No unification rule found.",

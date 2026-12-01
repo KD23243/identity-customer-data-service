@@ -56,6 +56,7 @@ Profiles are either **temporary** (anonymous) or **permanent** (identified).
 - Acts as the master record for that identity
 - May have one or more temporary profiles merged into it over time
 - The identity provider is the source of truth for its `identity_attributes`. A `PATCH` that changes them is rejected with `CDS-11018`. When an anonymous profile joins it, the anonymous identity attributes only fill those it has no value for.
+- `POST /profiles/link` links an anonymous profile only to a user that has a permanent profile. It rejects a `user_id` with no permanent profile with `CDS-11019`.
 
 ---
 

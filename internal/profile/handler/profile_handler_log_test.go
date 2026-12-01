@@ -127,9 +127,10 @@ func TestSyncEventsDoNotLogCookiesOrUserIDsAboveDebug(t *testing.T) {
 func TestLinkProfileDoesNotLogTheUserIDAboveDebug(t *testing.T) {
 	env := newProfileHandlerEnv(t)
 	anonymous := env.createProfile(t, "Colombo")
+	const user = "user-a17be2"
+	env.createUserProfile(t, user, "Kandy")
 	read := captureAppLog(t)
 
-	const user = "user-a17be2"
 	linked := env.call(t, env.h.LinkProfile, http.MethodPost, env.auth.ValidToken, "",
 		fmt.Sprintf(`{"profile_id":%q,"user_id":%q}`, anonymous.ProfileID, user), nil)
 	require.Equal(t, http.StatusOK, linked.Code, linked.Body.String())

@@ -630,21 +630,12 @@ func TestLinkProfileKeepsOnlyTheAnonymousValuesTheUserProfileLacks(t *testing.T)
 	env.sync(t, adminAuthorization(), env.event(constants.AddUserEvent, "u-1", emailClaim("idp@b.c")))
 	env.addPhoneAttribute(t)
 	anonymous := env.createAnonymousWithIdentity(t)
-	alone := env.createAnonymousWithIdentity(t)
-	link := func(profileID, userID string) {
-		recorder := env.call(t, env.h.LinkProfile, http.MethodPost, env.auth.ValidToken, "",
-			`{"profile_id":"`+profileID+`","user_id":"`+userID+`"}`, nil)
-		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-	}
 
-	link(anonymous.ProfileID, "u-1")
-	link(alone.ProfileID, "u-2")
+	recorder := env.call(t, env.h.LinkProfile, http.MethodPost, env.auth.ValidToken, "",
+		`{"profile_id":"`+anonymous.ProfileID+`","user_id":"u-1"}`, nil)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
 	stored, err := env.svc.GetProfile(env.ctx, anonymous.ProfileID, env.orgID)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]interface{}{"phone": "111"}, stored.IdentityAttributes)
-	storedAlone, err := env.svc.GetProfile(env.ctx, alone.ProfileID, env.orgID)
-	require.NoError(t, err)
-	assert.Equal(t, map[string]interface{}{"email": "anon@b.c", "phone": "111"}, storedAlone.IdentityAttributes,
-		"a user with no profile has no values to keep, so the anonymous ones stay")
 }
