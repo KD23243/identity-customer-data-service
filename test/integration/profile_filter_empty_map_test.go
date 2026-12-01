@@ -35,10 +35,8 @@ import (
 	"github.com/wso2/identity-customer-data-service/test/setup"
 )
 
-// Test_FilterWithEmptyMaps filters on traits and identity attributes while the
-// organization holds profiles with no traits or no identity attributes. An
-// empty map is stored as the JSON text null, which SQL Server's JSON_VALUE
-// rejects, so one such profile used to fail every filter on that column.
+// Test_FilterWithEmptyMaps checks that filters work when profiles have no
+// traits or no identity attributes (stored as null).
 func Test_FilterWithEmptyMaps(t *testing.T) {
 	org := setup.TestOrg(t, fmt.Sprintf("filter-empty-maps-%d", time.Now().UnixNano()))
 	ctx := context.Background()
@@ -63,7 +61,6 @@ func Test_FilterWithEmptyMaps(t *testing.T) {
 		require.NoError(t, err, "failed to add the %s attributes", scope)
 	}
 
-	// One profile with traits only, and one with identity attributes only.
 	traitsOnly, err := profileSvc.CreateProfile(ctx,
 		profileModel.ProfileRequest{Traits: map[string]any{"tier": "gold"}}, org.ID)
 	require.NoError(t, err)

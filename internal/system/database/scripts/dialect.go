@@ -169,10 +169,8 @@ func JSONLikeCondition(dbType, column string, path []string, argID int) (string,
 	}
 }
 
-// mssqlJSONDocument reads a SQL Server JSON column as NULL when its text is not
-// a JSON object or array. An empty map is stored as the text null, which
-// ISJSON rejects, and JSON_VALUE and OPENJSON raise an error on it instead of
-// returning NULL as the other datasources do.
+// mssqlJSONDocument reads a column that is not valid JSON, such as null, as NULL,
+// because SQL Server's JSON functions raise an error on it.
 func mssqlJSONDocument(column string) string {
 	return fmt.Sprintf("CASE WHEN ISJSON(%[1]s) = 1 THEN %[1]s END", column)
 }
