@@ -37,7 +37,7 @@ import (
 // captureAppLog writes the application log at DEBUG level to a file and returns a function that reads it.
 func captureAppLog(t *testing.T) func() []map[string]any {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "cds.log")
+	path := filepath.Join(t.TempDir(), "cdd.log")
 	require.NoError(t, log.Configure(log.Options{
 		Level:  "DEBUG",
 		Output: log.OutputOptions{File: log.FileOutput(path), FileFormat: log.FormatJSON},

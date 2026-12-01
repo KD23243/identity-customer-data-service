@@ -72,7 +72,7 @@ type LogFileConfig struct {
 	// Format is the record format: "text" or "json". The default is "json".
 	Format string `yaml:"format"`
 	// Name is the name of the file. It is valid only in the block of a log type. The defaults are
-	// cds.log, http_access.log, and audit.log.
+	// cdd.log, http_access.log, and audit.log.
 	Name string `yaml:"name"`
 	// Dir is the directory of the file, relative to CDS_HOME unless absolute. The default is
 	// repository/logs.

@@ -38,7 +38,7 @@ import (
 // fileLogger returns a logger that writes to a file in a temporary directory, and the file path.
 func fileLogger(t *testing.T, opts Options) (*Logger, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "logs", "cds.log")
+	path := filepath.Join(t.TempDir(), "logs", "cdd.log")
 	opts.Output = OutputOptions{File: &rollingfile.Config{Path: path}}
 	logger, err := New(TypeApp, opts)
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestDerivedLoggerFollowsNewConfiguration(t *testing.T) {
 	logger, firstPath := fileLogger(t, Options{Level: "INFO"})
 	derived := logger.WithComponent("Worker")
 
-	secondPath := filepath.Join(t.TempDir(), "cds.log")
+	secondPath := filepath.Join(t.TempDir(), "cdd.log")
 	require.NoError(t, logger.configure(TypeApp, Options{
 		Level:  "INFO",
 		Format: FormatJSON,
@@ -140,7 +140,7 @@ func TestEachOutputHasItsOwnFormat(t *testing.T) {
 	os.Stdout = writer
 	t.Cleanup(func() { os.Stdout = stdout })
 
-	path := filepath.Join(t.TempDir(), "cds.log")
+	path := filepath.Join(t.TempDir(), "cdd.log")
 	logger, err := New(TypeApp, Options{Output: OutputOptions{
 		Console:       true,
 		ConsoleFormat: FormatText,
